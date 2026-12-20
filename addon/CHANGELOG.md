@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1
+
+- Publish prebuilt multi-arch (`amd64` and `aarch64`) Docker images on GHCR via GitHub Actions and auto-attach V1/V2 firmware binaries to GitHub Releases.
+- Switch Home Assistant MQTT service requirement from `mqtt:need` to `mqtt:want` so external MQTT brokers are supported without installing the Mosquitto add-on.
+- Auto-detect the Home Assistant host's LAN IPv4 address via Supervisor `/network/info` to pre-fill the WebSocket URL during USB provisioning.
+- Migrate s6-overlay user bundle to `/etc/s6-overlay/user-bundles.d` to eliminate startup deprecation warnings.
+- Add `addon/icon.png`, `addon/logo.png`, README screenshots, updated LittleFS caching docs, and HTTP-only fallback flashing instructions (`web.esphome.io` / `esptool`) in `DOCS.md`.
+
 ## 0.1.0
 
 - Initial public release of OpenButton Studio and OpenButton ESP32-S3 firmware (V1 and V2).

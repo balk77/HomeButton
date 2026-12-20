@@ -35,7 +35,7 @@ function createStarterDevice(): DeviceRecord {
     name: "Living Room",
     ws_token: "demo_token_32chars_0123456789abcdef",
     board: "v2",
-    firmware_version: "0.1.0",
+    firmware_version: "0.1.1",
     bar_count: 2,
     config_rev: 1,
     global: {

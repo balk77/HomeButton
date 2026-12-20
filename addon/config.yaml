@@ -1,5 +1,5 @@
 name: "OpenButton Studio"
-version: "0.1.0"
+version: "0.1.1"
 slug: "openbutton_studio"
 description: "Visual UI orchestrator, MQTT Discovery bridge, and LAN WebSocket server for OpenButton hardware"
 url: "https://github.com/balk77/OpenButton"

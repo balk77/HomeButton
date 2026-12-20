@@ -247,7 +247,7 @@ def build_discovery_payload(device: dict[str, Any]) -> dict[str, Any]:
         },
         "o": {
             "name": "OpenButton Studio",
-            "sw": "0.1.0",
+            "sw": "0.1.1",
         },
         "avty": [
             {
