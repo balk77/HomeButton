@@ -331,6 +331,7 @@ export interface RuntimeSettingsPublic {
   mqtt_user: string;
   mqtt_pass_set: boolean;
   mqtt_pass_masked: string;
+  host_lan_ip?: string;
   effective_auth_mode: string;
   effective_ha_url: string;
   effective_ha_ws_url: string;

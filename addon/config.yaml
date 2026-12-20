@@ -3,6 +3,7 @@ version: "0.1.0"
 slug: "openbutton_studio"
 description: "Visual UI orchestrator, MQTT Discovery bridge, and LAN WebSocket server for OpenButton hardware"
 url: "https://github.com/balk77/OpenButton"
+image: "ghcr.io/balk77/{arch}-openbutton-studio"
 arch:
   - amd64
   - aarch64
@@ -17,7 +18,7 @@ homeassistant_api: true
 map:
   - addon_config:rw
 services:
-  - mqtt:need
+  - mqtt:want
 ports:
   28098/tcp: 28098
 ports_description:

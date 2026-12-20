@@ -10,7 +10,7 @@ Open-source alternative firmware (`OpenButton`) and **Home Assistant Add-on** (`
 - **Rich Widgets & Typography:** Several widgets available, including `media player` with server-side album art resizing
 - **Turnkey USB Flashing & LAN OTA:** Prebuilt V1 and V2 firmware binaries are bundled.
 - **Home Assistant Native Integration:** Automatic MQTT Discovery entities (temperature, brightness/dimming controls, active page select, button events) plus direct WebSocket action execution.
-- **Config not saved on device** The device is a satellite of the Home Assistant App; the configuration is not saved on the device but stored in RAM. This makes it quick to update anything on the device. All heavy lifting is done in the Home Assistant App, leaving more headroom on the device.
+- **Instant Cold-Boot via LittleFS Cache:** OpenButton Studio is the single source of truth for layouts, entity subscriptions, and media/icon rendering, pushing compiled updates over LAN WebSocket. The device caches the active `config.json` and rendered icons in LittleFS flash so screens render immediately on boot before Wi-Fi reconnects, while keeping all heavy logic in the Home Assistant App.
 
 ## Disclaimer
 This software is fully written with AI but extensively tested by a human on a V1 device and V1 PCB and on a V2 PCB with V1 display and buttons (3 bars). It is not tested on the V2 display hence may lack some functionality.
@@ -70,7 +70,7 @@ OpenButton/
 cd addon
 cp .env.example .env   # edit HA_BASE_URL, HA_TOKEN, MQTT_HOST
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 python run_local_server.py
 
 # Frontend dev server (proxies /api and /firmware to :28099)

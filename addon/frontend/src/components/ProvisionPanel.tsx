@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, RefreshCw, Send, Usb, Wifi } from "lucide-react";
 import { ESPLoader, Transport } from "esptool-js";
 import type { Manifest } from "esp-web-tools/dist/const";
-import { createDevice, triggerBundledOta } from "../api/client";
+import { createDevice, getSettings, triggerBundledOta } from "../api/client";
 import type { BoardVariant, DeviceRecord } from "../types/openbutton";
 
 interface ProvisionPanelProps {
@@ -42,6 +42,8 @@ export const ProvisionPanel: React.FC<ProvisionPanelProps> = ({
   const [wsUrl, setWsUrl] = useState(
     () => `ws://${window.location.hostname || "homeassistant.local"}:28098/ws`
   );
+  const [wsUrlTouched, setWsUrlTouched] = useState(false);
+  const [detectedLanIp, setDetectedLanIp] = useState<string>("");
   const [wsToken, setWsToken] = useState(() => device?.ws_token || randomToken32());
   const [logs, setLogs] = useState<string[]>([
     "Ready. Flash firmware via USB (preserves NVS), or send 115200 baud JSON provision."
@@ -69,6 +71,27 @@ export const ProvisionPanel: React.FC<ProvisionPanelProps> = ({
       if (device.ws_token) setWsToken(device.ws_token);
     }
   }, [device]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getSettings()
+      .then((settings) => {
+        if (cancelled) return;
+        const lanIp = (settings.host_lan_ip ?? "").trim();
+        if (lanIp) {
+          setDetectedLanIp(lanIp);
+          if (!wsUrlTouched) {
+            setWsUrl(`ws://${lanIp}:28098/ws`);
+          }
+        }
+      })
+      .catch(() => {
+        // Fallback to window.location.hostname
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [wsUrlTouched]);
 
   const manifestUrl =
     board === "v1" ? "./firmware/manifest-v1.json" : "./firmware/manifest-v2.json";
@@ -591,11 +614,19 @@ export const ProvisionPanel: React.FC<ProvisionPanelProps> = ({
             />
           </div>
           <div>
-            <label className="block text-[11px] text-slate-400">WebSocket URL</label>
+            <label className="block text-[11px] text-slate-400">
+              WebSocket URL{" "}
+              {detectedLanIp ? (
+                <span className="text-[10px] text-emerald-400">(auto-detected HA LAN IP)</span>
+              ) : null}
+            </label>
             <input
               type="text"
               value={wsUrl}
-              onChange={(e) => setWsUrl(e.target.value)}
+              onChange={(e) => {
+                setWsUrlTouched(true);
+                setWsUrl(e.target.value);
+              }}
               className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white"
             />
           </div>

@@ -636,8 +636,17 @@ def create_ingress_app(
         mqtt_creds = runtime.mqtt.credentials or resolve_mqtt_credentials_from_env(
             runtime.store.get_settings()
         )
+        host_lan_ip = ""
+        fetch_lan_ip = getattr(runtime.supervisor, "fetch_host_lan_ip", None)
+        if callable(fetch_lan_ip):
+            host_lan_ip = await fetch_lan_ip()
+        if not host_lan_ip:
+            local_ip = _get_local_ip()
+            if local_ip and not local_ip.startswith(("127.", "172.30.")):
+                host_lan_ip = local_ip
         return {
             **pub,
+            "host_lan_ip": host_lan_ip,
             "effective_auth_mode": getattr(runtime.supervisor, "auth_mode", "supervisor_tcp"),
             "effective_ha_url": getattr(runtime.supervisor, "ha_base_url", ""),
             "effective_ha_ws_url": getattr(runtime.supervisor, "core_ws_url", ""),
@@ -1035,7 +1044,9 @@ def create_ingress_app(
         if raw_host:
             host_part = raw_host if ":" in raw_host else f"{raw_host}:28098"
         else:
-            host_part = f"{_get_local_ip()}:28098"
+            fetch_lan_ip = getattr(runtime.supervisor, "fetch_host_lan_ip", None)
+            lan_ip = await fetch_lan_ip() if callable(fetch_lan_ip) else ""
+            host_part = f"{lan_ip or _get_local_ip()}:28098"
         ota_url = f"http://{host_part}/firmware/{filename}"
 
         sent = await runtime.send_to_device(

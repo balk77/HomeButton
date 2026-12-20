@@ -219,6 +219,7 @@ class SupervisorClient:
         self._running = False
         self._task: asyncio.Task[None] | None = None
         self._connected = asyncio.Event()
+        self._cached_host_lan_ip: str = ""
 
     @property
     def is_connected(self) -> bool:
@@ -367,6 +368,65 @@ class SupervisorClient:
             password=str(data.get("password") or ""),
             ssl=bool(data.get("ssl", False)),
         )
+
+    async def fetch_host_lan_ip(self) -> str:
+        """Detect the Home Assistant host's primary LAN IPv4 address via Supervisor /network/info."""
+        if self._cached_host_lan_ip:
+            return self._cached_host_lan_ip
+
+        if self.auth_mode == "lan_override":
+            host = (urlparse(self.ha_base_url).hostname or "").strip()
+            if host and host not in {"localhost", "127.0.0.1", "::1"}:
+                self._cached_host_lan_ip = host
+            return self._cached_host_lan_ip
+
+        if not self.token:
+            return ""
+
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                resp = await client.get(
+                    f"{self.supervisor_url}/network/info",
+                    headers=self._auth_headers(),
+                )
+                resp.raise_for_status()
+                body = resp.json()
+        except Exception as exc:
+            logger.debug("Supervisor /network/info lookup skipped: %s", exc)
+            return ""
+
+        data = body.get("data", body) if isinstance(body, dict) else {}
+        interfaces = data.get("interfaces", []) if isinstance(data, dict) else []
+        if not isinstance(interfaces, list):
+            return ""
+
+        def _extract_lan_ipv4(iface: dict[str, Any]) -> str:
+            ipv4 = iface.get("ipv4") or {}
+            addrs = ipv4.get("address") or []
+            if not isinstance(addrs, list):
+                return ""
+            for raw in addrs:
+                ip = str(raw).split("/", 1)[0].strip()
+                if not ip or ip.startswith("127.") or ip.startswith("169.254.") or ip.startswith("172.30."):
+                    continue
+                return ip
+            return ""
+
+        # Pass 1: primary + connected interface
+        for iface in interfaces:
+            if isinstance(iface, dict) and iface.get("primary") and iface.get("connected", True):
+                ip = _extract_lan_ipv4(iface)
+                if ip:
+                    self._cached_host_lan_ip = ip
+                    return ip
+        # Pass 2: any connected interface
+        for iface in interfaces:
+            if isinstance(iface, dict) and iface.get("connected", True):
+                ip = _extract_lan_ipv4(iface)
+                if ip:
+                    self._cached_host_lan_ip = ip
+                    return ip
+        return ""
 
     async def fetch_history(self, entity_id: str, hours: float = 24.0) -> list[dict[str, Any]]:
         """Fetch entity history from HA Core REST API and update RAM cache."""

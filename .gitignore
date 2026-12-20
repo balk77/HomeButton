@@ -27,3 +27,6 @@ firmware/managed_components/
 
 # Original reference firmware (excluded from git)
 orig_fw/
+
+# Local release helper skill
+.agents/skills/release-version/
