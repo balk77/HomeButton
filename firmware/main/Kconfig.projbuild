@@ -1,0 +1,129 @@
+menu "OpenButton Hardware Configuration"
+
+    config OB_PIN_DC
+        int "SPI Display DC GPIO (37 for V1, 7 for V2)"
+        default 37
+        range 0 48
+        help
+            Data/Command GPIO for the shared SPI display bus.
+            Must be 37 on V1 (no PSRAM) and 7 on V2 (Octal PSRAM).
+            Never probe GPIO37 at runtime.
+
+    config OB_PIN_SPI_CLK
+        int "Shared SPI CLK GPIO (36 for V1, 6 for V2)"
+        default 36
+        range 0 48
+
+    config OB_PIN_SPI_MOSI
+        int "Shared SPI MOSI GPIO (35 for V1, 5 for V2)"
+        default 35
+        range 0 48
+
+    config OB_PIN_SPI_DUMMY_CS
+        int "Shared SPI Dummy CS GPIO"
+        default 38
+        range 0 48
+
+    config OB_PIN_I2C_SDA
+        int "MCP23008 I2C SDA GPIO (47 for V1, 1 for V2)"
+        default 47
+        range 0 48
+
+    config OB_PIN_I2C_SCL
+        int "MCP23008 I2C SCL GPIO (48 for V1, 2 for V2)"
+        default 48
+        range 0 48
+
+    config OB_PIN_STS35_SDA
+        int "STS35 I2C SDA GPIO (1 for V1, 47 for V2)"
+        default 1
+        range 0 48
+
+    config OB_PIN_STS35_SCL
+        int "STS35 I2C SCL GPIO (2 for V1, 48 for V2)"
+        default 2
+        range 0 48
+
+    config OB_PIN_WS2812
+        int "WS2812 NeoPixel RMT GPIO"
+        default 4
+        range 0 48
+
+    config OB_PIN_BL_MAIN
+        int "Main Display PWM Backlight GPIO"
+        default 3
+        range 0 48
+
+    config OB_PIN_BL_BARS
+        int "Bar Displays PWM Backlight GPIO"
+        default 46
+        range 0 48
+
+    config OB_BL_PWM_FREQ_HZ
+        int "Backlight LEDC PWM Frequency (Hz)"
+        default 500
+        range 100 20000
+
+    config OB_BL_INVERTED
+        bool "Backlight LEDC PWM Inverted Output"
+        default y
+        help
+            Invert LEDC PWM output polarity for active-low backlight drivers.
+
+    config OB_BL_MAIN_MAX_PCT
+        int "Main Display Backlight Max Power (%)"
+        default 100
+        range 1 100
+
+    config OB_BL_BARS_MAX_PCT
+        int "Bar Displays Backlight Max Power (%)"
+        default 60
+        range 1 100
+
+    config OB_MAIN_BGR
+        bool "Main ILI9341 Display BGR Color Order (disabled = RGB)"
+        default n
+
+    config OB_MAIN_INVERT
+        bool "Main ILI9341 Display Color Inversion (INVON 0x21)"
+        default n
+
+    config OB_MAIN_ROTATION
+        int "Main ILI9341 Landscape Rotation (0 or 180 deg)"
+        default 180
+        range 0 270
+
+    config OB_BAR_BGR
+        bool "ST7735S Bar Display BGR Color Order"
+        default y
+
+    config OB_BAR_X_OFFSET
+        int "ST7735S Bar Display Landscape X Offset (native height offset)"
+        default 0
+        range 0 160
+
+    config OB_BAR_Y_OFFSET
+        int "ST7735S Bar Display Landscape Y Offset (native offset_width=24)"
+        default 24
+        range 0 160
+
+    config OB_BAR_INVERT
+        bool "ST7735S Bar Display Color Inversion (INVON 0x21)"
+        default n
+
+    config OB_BAR_LEFT_ROTATION
+        int "Left Bar ST7735S Rotation (deg)"
+        default 270
+        range 0 270
+
+    config OB_BAR_RIGHT_ROTATION
+        int "Right Bar ST7735S Rotation (deg)"
+        default 90
+        range 0 270
+
+    config OB_LVGL_BUF_BYTES
+        int "Shared LVGL DMA Draw Buffer Size (bytes)"
+        default 30720
+        range 4096 65536
+
+endmenu

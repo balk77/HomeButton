@@ -1,0 +1,26 @@
+name: "OpenButton Studio"
+version: "0.1.0"
+slug: "openbutton_studio"
+description: "Visual UI orchestrator, MQTT Discovery bridge, and LAN WebSocket server for OpenButton hardware"
+url: "https://github.com/balk77/OpenButton"
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: services
+ingress: true
+ingress_port: 28099
+panel_icon: "mdi:gesture-tap-button"
+panel_title: "OpenButton Studio"
+hassio_api: true
+homeassistant_api: true
+map:
+  - addon_config:rw
+services:
+  - mqtt:need
+ports:
+  28098/tcp: 28098
+ports_description:
+  28098/tcp: "OpenButton LAN WebSocket and OTA firmware server"
+options: {}
+schema: {}

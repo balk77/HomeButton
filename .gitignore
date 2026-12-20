@@ -1,0 +1,29 @@
+# OS metadata
+.DS_Store
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+!addon/.env.example
+
+# Python caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Runtime & sensitive local data (tokens, HA/MQTT settings, icon cache)
+addon/data/
+
+# Node / Vite local & build artifacts (built by Dockerfile)
+addon/frontend/node_modules/
+addon/frontend/dist/
+addon/frontend/public/firmware/
+
+# ESP-IDF build artifacts
+firmware/build/
+firmware/build_*/
+firmware/managed_components/
+
+# Original reference firmware (excluded from git)
+orig_fw/

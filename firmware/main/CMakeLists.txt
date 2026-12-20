@@ -1,0 +1,46 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "ob_fonts.c"
+        "fonts/ob_font_montserrat_14.c"
+        "fonts/ob_font_montserrat_16.c"
+        "fonts/ob_font_montserrat_18.c"
+        "fonts/ob_font_montserrat_24.c"
+        "fonts/ob_font_montserrat_28.c"
+        "fonts/ob_font_7segment_24.c"
+        "fonts/ob_font_7segment_64.c"
+        "ob_storage.c"
+        "ob_config.c"
+        "ob_ui.c"
+        "ob_ota.c"
+        "ob_net.c"
+    INCLUDE_DIRS "include" "."
+    REQUIRES
+        nvs_flash
+        esp_wifi
+        esp_eth
+        esp_event
+        esp_netif
+        esp_http_client
+        esp_timer
+        app_update
+        mbedtls
+        json
+        mqtt
+        lwip
+        i2c_mcp23008
+        display_spi
+        sts35
+        ws2812
+        serial_provision
+)
+
+target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    OB_HAVE_FONT_MONTSERRAT_14
+    OB_HAVE_FONT_MONTSERRAT_16
+    OB_HAVE_FONT_MONTSERRAT_18
+    OB_HAVE_FONT_MONTSERRAT_24
+    OB_HAVE_FONT_MONTSERRAT_28
+    OB_HAVE_FONT_7SEGMENT_24
+    OB_HAVE_FONT_7SEGMENT_64
+)

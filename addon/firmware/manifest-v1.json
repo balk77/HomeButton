@@ -1,0 +1,28 @@
+{
+  "name": "OpenButton V1 Firmware (No PSRAM, DC=GPIO37)",
+  "version": "0.1.0",
+  "new_install_prompt_erase": false,
+  "builds": [
+    {
+      "chipFamily": "ESP32-S3",
+      "parts": [
+        {
+          "path": "v1-bootloader.bin",
+          "offset": 0
+        },
+        {
+          "path": "v1-partition-table.bin",
+          "offset": 32768
+        },
+        {
+          "path": "v1-ota_data_initial.bin",
+          "offset": 61440
+        },
+        {
+          "path": "v1-openbutton.bin",
+          "offset": 131072
+        }
+      ]
+    }
+  ]
+}
