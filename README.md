@@ -12,6 +12,14 @@ Open-source alternative firmware (`OpenButton`) and **Home Assistant Add-on** (`
 - **Home Assistant Native Integration:** Automatic MQTT Discovery entities (temperature, brightness/dimming controls, active page select, button events) plus direct WebSocket action execution.
 - **Instant Cold-Boot via LittleFS Cache:** OpenButton Studio is the single source of truth for layouts, entity subscriptions, and media/icon rendering, pushing compiled updates over LAN WebSocket. The device caches the active `config.json` and rendered icons in LittleFS flash so screens render immediately on boot before Wi-Fi reconnects, while keeping all heavy logic in the Home Assistant App.
 
+## Screenshots
+
+### Visual Layout Studio
+![OpenButton Studio Visual Designer](docs/ob-designer.png)
+
+### USB Flasher & OTA Provisioning
+![OpenButton Studio USB Flash & Provision](docs/ob-flasher.png)
+
 ## Disclaimer
 This software is fully written with AI but extensively tested by a human on a V1 device and V1 PCB and on a V2 PCB with V1 display and buttons (3 bars). It is not tested on the V2 display hence may lack some functionality.
 
