@@ -22,10 +22,10 @@ jobs:
         include:
           - arch: amd64
             platform: linux/amd64
-            build_from: ghcr.io/home-assistant/amd64-base:3.20
+            build_from: ghcr.io/home-assistant/amd64-base:latest
           - arch: aarch64
             platform: linux/arm64
-            build_from: ghcr.io/home-assistant/aarch64-base:3.20
+            build_from: ghcr.io/home-assistant/aarch64-base:latest
 
     steps:
       - name: Checkout repository
