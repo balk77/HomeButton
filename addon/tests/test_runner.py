@@ -466,3 +466,130 @@ def test_bar_media_transport_icon_switches_pause_on_playing_and_play_on_paused()
     )
     patches_paused = runner.evaluate_device(device)
     assert patches_paused[0]["payload"]["bars"]["bar1_r"] == {"icon": "mdi_play_48"}
+
+
+def test_inactive_elements_omitted_from_config_patches_and_actions() -> None:
+    from app.storage import (
+        collect_icon_ids,
+        collect_referenced_entity_ids,
+        compile_ui_config,
+        resolve_button_action,
+    )
+
+    sup = _make_supervisor()
+    runner = UIRunner(sup)
+    device = {
+        "mac": "aabbccddeeff",
+        "config_rev": 1,
+        "global": {
+            "main": {
+                "widgets": [
+                    {
+                        "id": "g_disabled",
+                        "type": "icon",
+                        "icon": "mdi_pine_tree_48",
+                        "active": False,
+                    }
+                ]
+            },
+            "bars": {
+                "bar2_l": {
+                    "icon": "mdi_arrow_left_24",
+                    "label": "Prev",
+                    "active": False,
+                },
+                "bar2_r": {
+                    "icon": "mdi_arrow_right_24",
+                    "label": "Next",
+                },
+            },
+            "buttons": {
+                "bar1_l": {
+                    "short": {
+                        "ha_action": {"service": "light.toggle", "target": {"entity_id": "light.fallback"}},
+                    }
+                },
+                "bar2_r": {
+                    "short": {"local": "page_next"},
+                },
+            },
+            "leds": {},
+        },
+        "pages": [
+            {
+                "id": "home",
+                "name": "Home",
+                "main": {
+                    "widgets": [
+                        {
+                            "id": "w_active",
+                            "type": "stat_block",
+                            "label": {"mode": "static", "text": "Inside"},
+                            "value": {"mode": "entity", "entity_id": "sensor.living_room_temperature", "decimals": 1},
+                        },
+                        {
+                            "id": "w_xmas",
+                            "type": "stat_block",
+                            "active": False,
+                            "label": {"mode": "static", "text": "Xmas"},
+                            "value": {"mode": "entity", "entity_id": "sensor.solar_power"},
+                        },
+                    ]
+                },
+                "bars": {
+                    "bar1_l": {
+                        "active": False,
+                        "icon": "mdi_lightbulb_48",
+                        "label": {"mode": "entity", "entity_id": "sensor.home_battery_soc"},
+                    },
+                },
+                "buttons": {
+                    "bar1_l": {
+                        "short": {
+                            "active": False,
+                            "ha_action": {"service": "light.toggle", "target": {"entity_id": "light.christmas"}},
+                        }
+                    },
+                    "bar2_r": {
+                        "short": {
+                            "active": False,
+                            "local": "page_prev",
+                        }
+                    },
+                },
+                "leds": {},
+            }
+        ],
+    }
+
+    # Icons & watched entities skip inactive widgets and inactive bars.
+    assert collect_icon_ids(device) == ["mdi_arrow_right_24"]
+    assert collect_referenced_entity_ids(device) == {"sensor.living_room_temperature"}
+
+    # Compiled ui.config omits inactive widgets/global bars, blanks inactive page bars, and strips active flag.
+    resolved = runner.evaluate_device_initial(device)
+    compiled = compile_ui_config(resolved)["payload"]
+    assert compiled["global"]["main"]["widgets"] == []
+    assert "bar2_l" not in compiled["global"]["bars"]
+    assert "bar2_r" in compiled["global"]["bars"]
+    assert "active" not in compiled["global"]["bars"]["bar2_r"]
+
+    page_compiled = compiled["pages"][0]
+    assert [w["id"] for w in page_compiled["main"]["widgets"]] == ["w_active"]
+    assert "active" not in page_compiled["main"]["widgets"][0]
+    assert page_compiled["bars"]["bar1_l"] is None
+    assert "bar1_l" not in page_compiled["buttons"]
+    # Page disabling a gesture that global binds to a local action suppresses fallback with {}.
+    assert page_compiled["buttons"]["bar2_r"]["short"] == {}
+
+    # Runner only emits patches for active widgets/bars.
+    patches = runner.evaluate_device(device)
+    assert len(patches) == 1
+    assert patches[0]["payload"] == {
+        "page": "home",
+        "widgets": {"w_active": {"value": "21.6"}},
+    }
+
+    # Server-side button resolution returns None for inactive page override (does not fall through to global).
+    assert resolve_button_action(device, "home", "bar1_l", "short") is None
+    assert resolve_button_action(device, "home", "bar2_r", "short") is None

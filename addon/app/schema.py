@@ -87,6 +87,7 @@ _TEXT_ELEMENT_SCHEMA: dict[str, Any] = {
 _BAR_SLOT_SCHEMA: dict[str, Any] = {
     "type": ["object", "null"],
     "properties": {
+        "active": {"type": "boolean"},
         "icon": {"type": "string"},
         "icon_color": _TYPOGRAPHY_COLOR_SCHEMA,
         "label": {"oneOf": [{"type": "string"}, _TEXT_ELEMENT_SCHEMA]},
@@ -112,6 +113,7 @@ _BAR_SLOT_SCHEMA: dict[str, Any] = {
 _BUTTON_ACTION_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
+        "active": {"type": "boolean"},
         "local": {"type": "string", "enum": ["page_prev", "page_next", "page_goto"]},
         "target": {"type": "string"},
         "feedback_led": {
@@ -135,6 +137,7 @@ _BUTTON_ACTION_SCHEMA: dict[str, Any] = {
 
 _WIDGET_BASE_PROPS: dict[str, Any] = {
     "id": {"type": "string", "minLength": 1},
+    "active": {"type": "boolean"},
     "type": {
         "type": "string",
         "enum": [

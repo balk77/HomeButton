@@ -36,6 +36,7 @@ export function estimatePageSramUsage(
   for (const layer of layers) {
     const widgets = layer.main?.widgets ?? [];
     for (const w of widgets) {
+      if (w.active === false) continue;
       widgetsBytes += 420;
       if (w.icon) iconSet.add(w.icon);
       if (w.type === "bar_graph") {
@@ -61,7 +62,7 @@ export function estimatePageSramUsage(
 
   for (const slot of getSlotsForBarCount(device.bar_count)) {
     const resolved = resolveBarSlot(device, activePage, slot);
-    if (resolved.config) {
+    if (resolved.config && resolved.config.active !== false) {
       widgetsBytes += 320;
       if (resolved.config.icon) {
         iconSet.add(resolved.config.icon);

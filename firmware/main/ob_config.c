@@ -479,30 +479,108 @@ size_t ob_config_collect_page_icons(int page_idx, char out_ids[][33], size_t max
     return count;
 }
 
+static cJSON *find_layer_locked(const char *page_id)
+{
+    if (s_payload == NULL) {
+        return NULL;
+    }
+    if (page_id == NULL || strcmp(page_id, "global") == 0) {
+        return cJSON_GetObjectItemCaseSensitive(s_payload, "global");
+    }
+    cJSON *pages = cJSON_GetObjectItemCaseSensitive(s_payload, "pages");
+    int n = cJSON_IsArray(pages) ? cJSON_GetArraySize(pages) : 0;
+    for (int i = 0; i < n; i++) {
+        cJSON *p = cJSON_GetArrayItem(pages, i);
+        const cJSON *id = cJSON_GetObjectItemCaseSensitive(p, "id");
+        if (cJSON_IsString(id) && id->valuestring != NULL && strcmp(id->valuestring, page_id) == 0) {
+            return p;
+        }
+    }
+    return NULL;
+}
+
+static void replace_or_add_json_item(cJSON *obj, const char *key, cJSON *item)
+{
+    if (obj == NULL || key == NULL || item == NULL) {
+        cJSON_Delete(item);
+        return;
+    }
+    if (cJSON_HasObjectItem(obj, key)) {
+        cJSON_ReplaceItemInObjectCaseSensitive(obj, key, item);
+    } else {
+        cJSON_AddItemToObject(obj, key, item);
+    }
+}
+
+static void merge_patched_field(
+    cJSON *target_obj,
+    const char *key,
+    const cJSON *val,
+    bool is_text_field)
+{
+    if (target_obj == NULL || key == NULL || val == NULL) {
+        return;
+    }
+
+    cJSON *existing = cJSON_GetObjectItemCaseSensitive(target_obj, key);
+    if (is_text_field && cJSON_IsObject(existing)) {
+        if (cJSON_IsString(val) && val->valuestring != NULL) {
+            replace_or_add_json_item(existing, "text", cJSON_CreateString(val->valuestring));
+            return;
+        }
+        if (cJSON_IsNumber(val)) {
+            char num_buf[32];
+            snprintf(num_buf, sizeof(num_buf), "%g", val->valuedouble);
+            replace_or_add_json_item(existing, "text", cJSON_CreateString(num_buf));
+            return;
+        }
+        if (cJSON_IsObject(val)) {
+            const cJSON *sub = NULL;
+            cJSON_ArrayForEach(sub, val) {
+                if (sub->string == NULL) {
+                    continue;
+                }
+                cJSON *dup_sub = cJSON_Duplicate(sub, true);
+                if (dup_sub != NULL) {
+                    replace_or_add_json_item(existing, sub->string, dup_sub);
+                }
+            }
+            return;
+        }
+    }
+
+    cJSON *dup = cJSON_Duplicate(val, true);
+    if (dup == NULL) {
+        return;
+    }
+
+    /* When a label's plain-string "text" becomes a partial styled object, preserve top-level typography. */
+    if (is_text_field && strcmp(key, "text") == 0 && cJSON_IsObject(dup) && !cJSON_IsObject(existing)) {
+        static const char *const k_typo_keys[] = {"font", "size", "color"};
+        for (size_t i = 0; i < sizeof(k_typo_keys) / sizeof(k_typo_keys[0]); i++) {
+            const char *tk = k_typo_keys[i];
+            if (!cJSON_HasObjectItem(dup, tk)) {
+                const cJSON *orig = cJSON_GetObjectItemCaseSensitive(target_obj, tk);
+                if (orig != NULL) {
+                    cJSON *orig_dup = cJSON_Duplicate(orig, true);
+                    if (orig_dup != NULL) {
+                        cJSON_AddItemToObject(dup, tk, orig_dup);
+                    }
+                }
+            }
+        }
+    }
+
+    replace_or_add_json_item(target_obj, key, dup);
+}
+
 void ob_config_patch_bar_slot(const char *page_id, const char *slot_name, const cJSON *patch_obj)
 {
     if (slot_name == NULL || !cJSON_IsObject(patch_obj) || !ob_config_lock()) {
         return;
     }
 
-    cJSON *layer = NULL;
-    if (s_payload != NULL) {
-        if (page_id == NULL || strcmp(page_id, "global") == 0) {
-            layer = cJSON_GetObjectItemCaseSensitive(s_payload, "global");
-        } else {
-            cJSON *pages = cJSON_GetObjectItemCaseSensitive(s_payload, "pages");
-            int n = cJSON_IsArray(pages) ? cJSON_GetArraySize(pages) : 0;
-            for (int i = 0; i < n; i++) {
-                cJSON *p = cJSON_GetArrayItem(pages, i);
-                const cJSON *id = cJSON_GetObjectItemCaseSensitive(p, "id");
-                if (cJSON_IsString(id) && id->valuestring != NULL && strcmp(id->valuestring, page_id) == 0) {
-                    layer = p;
-                    break;
-                }
-            }
-        }
-    }
-
+    cJSON *layer = find_layer_locked(page_id);
     cJSON *bars = cJSON_GetObjectItemCaseSensitive(layer, "bars");
     cJSON *slot_obj = cJSON_GetObjectItemCaseSensitive(bars, slot_name);
     if (cJSON_IsObject(slot_obj)) {
@@ -513,27 +591,70 @@ void ob_config_patch_bar_slot(const char *page_id, const char *slot_name, const 
             if (val == NULL) {
                 continue;
             }
-            cJSON *existing = cJSON_GetObjectItemCaseSensitive(slot_obj, key);
-            if ((strcmp(key, "label") == 0 || strcmp(key, "sub") == 0) &&
-                cJSON_IsObject(existing) && cJSON_IsString(val) && val->valuestring != NULL) {
-                cJSON *dup_txt = cJSON_CreateString(val->valuestring);
-                if (dup_txt != NULL) {
-                    if (cJSON_HasObjectItem(existing, "text")) {
-                        cJSON_ReplaceItemInObjectCaseSensitive(existing, "text", dup_txt);
-                    } else {
-                        cJSON_AddItemToObject(existing, "text", dup_txt);
-                    }
-                }
+            bool is_text = (strcmp(key, "label") == 0 || strcmp(key, "sub") == 0);
+            merge_patched_field(slot_obj, key, val, is_text);
+        }
+    }
+
+    ob_config_unlock();
+}
+
+void ob_config_patch_widget(const char *page_id, const char *widget_id, const cJSON *patch_obj)
+{
+    if (widget_id == NULL || !cJSON_IsObject(patch_obj) || !ob_config_lock()) {
+        return;
+    }
+
+    cJSON *layer = find_layer_locked(page_id);
+    cJSON *main_obj = cJSON_GetObjectItemCaseSensitive(layer, "main");
+    cJSON *widgets = cJSON_GetObjectItemCaseSensitive(main_obj, "widgets");
+    int n = cJSON_IsArray(widgets) ? cJSON_GetArraySize(widgets) : 0;
+
+    cJSON *target = NULL;
+    for (int i = 0; i < n; i++) {
+        cJSON *w = cJSON_GetArrayItem(widgets, i);
+        const cJSON *id = cJSON_GetObjectItemCaseSensitive(w, "id");
+        if (cJSON_IsString(id) && id->valuestring != NULL && strcmp(id->valuestring, widget_id) == 0) {
+            target = w;
+            break;
+        }
+    }
+
+    if (cJSON_IsObject(target)) {
+        const cJSON *type_j = cJSON_GetObjectItemCaseSensitive(target, "type");
+        bool is_media = cJSON_IsString(type_j) && type_j->valuestring != NULL &&
+                        strcmp(type_j->valuestring, "media_player") == 0;
+
+        const cJSON *val = NULL;
+        cJSON_ArrayForEach(val, patch_obj) {
+            const char *k = val->string;
+            if (k == NULL || strcmp(k, "id") == 0 || strcmp(k, "type") == 0) {
                 continue;
             }
-            cJSON *dup = cJSON_Duplicate(val, true);
-            if (dup != NULL) {
-                if (existing != NULL) {
-                    cJSON_ReplaceItemInObjectCaseSensitive(slot_obj, key, dup);
-                } else {
-                    cJSON_AddItemToObject(slot_obj, key, dup);
+            if (is_media) {
+                if (strcmp(k, "media_title") == 0) {
+                    if (cJSON_HasObjectItem(patch_obj, "title")) continue;
+                    k = "title";
+                } else if (strcmp(k, "media_artist") == 0) {
+                    if (cJSON_HasObjectItem(patch_obj, "artist")) continue;
+                    k = "artist";
+                } else if (strcmp(k, "media_album_name") == 0) {
+                    if (cJSON_HasObjectItem(patch_obj, "album")) continue;
+                    k = "album";
+                } else if (strcmp(k, "state_icon") == 0) {
+                    if (cJSON_HasObjectItem(patch_obj, "icon")) continue;
+                    k = "icon";
+                } else if (strcmp(k, "cover") == 0 || strcmp(k, "cover_asset") == 0) {
+                    if (cJSON_HasObjectItem(patch_obj, "cover_asset_id")) continue;
+                    k = "cover_asset_id";
                 }
             }
+
+            bool is_text = (strcmp(k, "label") == 0 || strcmp(k, "value") == 0 ||
+                            strcmp(k, "unit") == 0 || strcmp(k, "text") == 0 ||
+                            strcmp(k, "state") == 0 || strcmp(k, "title") == 0 ||
+                            strcmp(k, "artist") == 0 || strcmp(k, "album") == 0);
+            merge_patched_field(target, k, val, is_text);
         }
     }
 

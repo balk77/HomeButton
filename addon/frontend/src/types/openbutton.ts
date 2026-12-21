@@ -166,6 +166,7 @@ export const WIDGET_TYPE_LABELS: Record<WidgetConfig["type"], string> = {
 
 export interface WidgetConfig {
   id: string;
+  active?: boolean;
   type:
     | "stat_block"
     | "icon_stat"
@@ -229,6 +230,7 @@ export interface WidgetConfig {
 }
 
 export interface BarSlotConfig {
+  active?: boolean;
   icon?: string;
   icon_color?: string;
   label?: string | BindingSpec;
@@ -256,6 +258,7 @@ export interface HaActionConfig {
 }
 
 export interface ButtonActionConfig {
+  active?: boolean;
   local?: "page_prev" | "page_next" | "page_goto";
   target?: string;
   feedback_led?: number[];

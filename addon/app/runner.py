@@ -509,7 +509,7 @@ class UIRunner:
 
         main = layer.get("main") or {}
         for widget in main.get("widgets") or []:
-            if not isinstance(widget, dict) or "id" not in widget:
+            if not isinstance(widget, dict) or "id" not in widget or widget.get("active") is False:
                 continue
             w_id = str(widget["id"])
             key = (mac, page_id, f"widget:{w_id}")
@@ -537,7 +537,7 @@ class UIRunner:
         bars = layer.get("bars") or {}
         if isinstance(bars, dict):
             for slot, slot_cfg in bars.items():
-                if not isinstance(slot_cfg, dict):
+                if not isinstance(slot_cfg, dict) or slot_cfg.get("active") is False:
                     continue
                 key = (mac, page_id, f"bar:{slot}")
                 if (
@@ -626,7 +626,7 @@ class UIRunner:
                 continue
             main = layer.get("main") or {}
             for widget in main.get("widgets") or []:
-                if not isinstance(widget, dict):
+                if not isinstance(widget, dict) or widget.get("active") is False:
                     continue
                 try:
                     out = self.evaluate_widget(widget)
@@ -653,7 +653,7 @@ class UIRunner:
             bars = layer.get("bars") or {}
             if isinstance(bars, dict):
                 for slot_cfg in bars.values():
-                    if isinstance(slot_cfg, dict):
+                    if isinstance(slot_cfg, dict) and slot_cfg.get("active") is not False:
                         try:
                             out = self.evaluate_bar_slot(slot_cfg)
                         except Exception:

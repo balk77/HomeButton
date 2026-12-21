@@ -20,7 +20,7 @@
 
 static const char *TAG = "ob_ui";
 
-#define UI_QUEUE_LEN        16
+#define UI_QUEUE_LEN        32
 #define MAX_TRACKED_WIDGETS 48
 #define MAX_BARS_DISPLAYS   (3 * 2)
 
@@ -548,6 +548,28 @@ static void apply_text_field_style(
     lv_obj_set_style_text_color(lbl, color, 0);
 }
 
+static void apply_text_field_style_patch(
+    lv_obj_t *lbl,
+    const cJSON *style_obj,
+    const char *def_family,
+    int def_size,
+    lv_color_t def_color)
+{
+    if (!cJSON_IsObject(style_obj)) {
+        return;
+    }
+    if (cJSON_HasObjectItem(style_obj, "font") ||
+        cJSON_HasObjectItem(style_obj, "size") ||
+        cJSON_HasObjectItem(style_obj, "font_size")) {
+        const lv_font_t *font = json_resolve_font(style_obj, "font", "size", def_family, def_size);
+        lv_obj_set_style_text_font(lbl, font, 0);
+    }
+    if (cJSON_HasObjectItem(style_obj, "color")) {
+        lv_color_t color = json_color(style_obj, "color", def_color);
+        lv_obj_set_style_text_color(lbl, color, 0);
+    }
+}
+
 static int media_state_index(const char *state)
 {
     if (state == NULL || state[0] == '\0') return -1;
@@ -751,6 +773,46 @@ static tracked_widget_t *find_tracked(bool is_global, const char *id)
     return NULL;
 }
 
+static void sync_bar_graph_axis_layout(tracked_widget_t *tw)
+{
+    if (tw == NULL || tw->root == NULL) return;
+    lv_obj_t *wrap = lv_obj_get_child(tw->root, 0);
+    lv_obj_t *xrow = lv_obj_get_child(tw->root, 1);
+    if (wrap == NULL || xrow == NULL) return;
+
+    lv_obj_update_layout(wrap);
+    int32_t x_pad = 0;
+    if (tw->aux_container != NULL && lv_obj_get_child_count(wrap) >= 2) {
+        lv_obj_t *ycol = lv_obj_get_child(wrap, 0);
+        if (ycol != NULL && ycol != tw->aux_container) {
+            x_pad = lv_obj_get_width(ycol) + 2;
+        }
+    }
+    lv_obj_set_style_pad_left(xrow, x_pad, 0);
+}
+
+static void apply_bar_graph_axis_style(
+    tracked_widget_t *tw,
+    const cJSON *src,
+    bool apply_font,
+    bool apply_color)
+{
+    if (tw == NULL) return;
+    lv_obj_t *lbls[4] = {tw->primary, tw->secondary, tw->tertiary, tw->quaternary};
+    const lv_font_t *axis_font = apply_font ? json_font(src, 14) : NULL;
+    lv_color_t axis_col = apply_color ? json_color(src, "color", lv_color_hex(0x94A3B8)) : lv_color_hex(0x94A3B8);
+
+    for (size_t i = 0; i < 4; i++) {
+        if (lbls[i] == NULL) continue;
+        if (apply_font) {
+            lv_obj_set_style_text_font(lbls[i], axis_font, 0);
+        }
+        if (apply_color) {
+            lv_obj_set_style_text_color(lbls[i], axis_col, 0);
+        }
+    }
+}
+
 static void render_bar_graph_bars(tracked_widget_t *tw, const cJSON *w)
 {
     if (tw->aux_container == NULL) return;
@@ -793,6 +855,15 @@ static void render_bar_graph_bars(tracked_widget_t *tw, const cJSON *w)
                 lv_label_set_text(tw->quaternary, x1->valuestring);
             }
         }
+    }
+
+    bool has_font = cJSON_HasObjectItem(w, "font") || cJSON_HasObjectItem(w, "size") || cJSON_HasObjectItem(w, "font_size");
+    bool has_color = cJSON_HasObjectItem(w, "color");
+    if (has_font || has_color) {
+        apply_bar_graph_axis_style(tw, w, has_font, has_color);
+    }
+    if (cJSON_IsArray(y_labels) || has_font) {
+        sync_bar_graph_axis_layout(tw);
     }
 
     const cJSON *min_j = cJSON_GetObjectItemCaseSensitive(w, "min");
@@ -1003,10 +1074,11 @@ static void create_widget_on_parent(lv_obj_t *parent, bool is_global, const cJSO
         if (strcmp(type, "icon_stat") == 0) {
             const cJSON *ic_j = cJSON_GetObjectItemCaseSensitive(w, "icon");
             const lv_image_dsc_t *dsc = cJSON_IsString(ic_j) ? ob_storage_get_icon(ic_j->valuestring) : NULL;
+            tw->icon_color = json_color(w, "icon_color", lv_color_white());
             lv_obj_t *img = lv_image_create(box);
             if (dsc != NULL) {
                 lv_image_set_src(img, dsc);
-                apply_image_recolor_for_dsc(img, dsc, json_color(w, "icon_color", lv_color_white()));
+                apply_image_recolor_for_dsc(img, dsc, tw->icon_color);
             }
             tw->icon = img;
         }
@@ -1089,10 +1161,13 @@ static void create_widget_on_parent(lv_obj_t *parent, bool is_global, const cJSO
         if (cid_j == NULL) {
             cid_j = cJSON_GetObjectItemCaseSensitive(w, "cover_asset");
         }
-        snprintf(tw->cover_asset_id, sizeof(tw->cover_asset_id), "%s",
-                 (cJSON_IsString(cid_j) && cid_j->valuestring && cid_j->valuestring[0])
-                     ? cid_j->valuestring
-                     : "media_cover_active");
+        if (cid_j == NULL) {
+            snprintf(tw->cover_asset_id, sizeof(tw->cover_asset_id), "%s", "media_cover_active");
+        } else if (cJSON_IsString(cid_j) && cid_j->valuestring != NULL) {
+            snprintf(tw->cover_asset_id, sizeof(tw->cover_asset_id), "%s", cid_j->valuestring);
+        } else {
+            tw->cover_asset_id[0] = '\0';
+        }
 
         const cJSON *si_obj = cJSON_GetObjectItemCaseSensitive(w, "state_icons");
         if (cJSON_IsObject(si_obj)) {
@@ -1302,6 +1377,9 @@ static void create_widget_on_parent(lv_obj_t *parent, bool is_global, const cJSO
         const cJSON *ticks_j = cJSON_GetObjectItemCaseSensitive(w, "show_ticks");
         bool show_ticks = !cJSON_IsFalse(ticks_j);
 
+        const lv_font_t *axis_font = json_font(w, 14);
+        lv_color_t axis_color = json_color(w, "color", lv_color_hex(0x94A3B8));
+
         lv_obj_t *outer = lv_obj_create(parent);
         lv_obj_remove_style_all(outer);
         lv_obj_set_size(outer, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
@@ -1331,8 +1409,8 @@ static void create_widget_on_parent(lv_obj_t *parent, bool is_global, const cJSO
                 lv_obj_set_style_pad_column(yrow, 2, 0);
 
                 lv_obj_t *ylbl = lv_label_create(yrow);
-                lv_obj_set_style_text_font(ylbl, ob_font_for_size(14), 0);
-                lv_obj_set_style_text_color(ylbl, lv_color_hex(0x94A3B8), 0);
+                lv_obj_set_style_text_font(ylbl, axis_font, 0);
+                lv_obj_set_style_text_color(ylbl, axis_color, 0);
                 const cJSON *yj = cJSON_GetArrayItem(y_labels, yi);
                 lv_label_set_text(ylbl, (cJSON_IsString(yj) && yj->valuestring) ? yj->valuestring : "");
                 if (yi == 0) {
@@ -1372,7 +1450,6 @@ static void create_widget_on_parent(lv_obj_t *parent, bool is_global, const cJSO
             lv_obj_remove_style_all(xrow);
             lv_obj_set_size(xrow, LV_PCT(100), LV_SIZE_CONTENT);
             lv_obj_set_flex_flow(xrow, LV_FLEX_FLOW_COLUMN);
-            lv_obj_set_style_pad_left(xrow, 34, 0);
             lv_obj_set_style_pad_row(xrow, 1, 0);
 
             if (show_ticks) {
@@ -1400,20 +1477,21 @@ static void create_widget_on_parent(lv_obj_t *parent, bool is_global, const cJSO
 
                 const cJSON *x0 = cJSON_GetArrayItem(x_labels, 0);
                 lv_obj_t *x0_lbl = lv_label_create(xlbl_row);
-                lv_obj_set_style_text_font(x0_lbl, ob_font_for_size(14), 0);
-                lv_obj_set_style_text_color(x0_lbl, lv_color_hex(0x94A3B8), 0);
+                lv_obj_set_style_text_font(x0_lbl, axis_font, 0);
+                lv_obj_set_style_text_color(x0_lbl, axis_color, 0);
                 lv_label_set_text(x0_lbl, (cJSON_IsString(x0) && x0->valuestring) ? x0->valuestring : "");
                 tw->tertiary = x0_lbl;
 
                 if (cJSON_GetArraySize(x_labels) >= 2) {
                     const cJSON *x1 = cJSON_GetArrayItem(x_labels, 1);
                     lv_obj_t *x1_lbl = lv_label_create(xlbl_row);
-                    lv_obj_set_style_text_font(x1_lbl, ob_font_for_size(14), 0);
-                    lv_obj_set_style_text_color(x1_lbl, lv_color_hex(0x94A3B8), 0);
+                    lv_obj_set_style_text_font(x1_lbl, axis_font, 0);
+                    lv_obj_set_style_text_color(x1_lbl, axis_color, 0);
                     lv_label_set_text(x1_lbl, (cJSON_IsString(x1) && x1->valuestring) ? x1->valuestring : "");
                     tw->quaternary = x1_lbl;
                 }
             }
+            sync_bar_graph_axis_layout(tw);
         }
         apply_align(outer, w);
     } else if (strcmp(type, "arc_gauge") == 0) {
@@ -1430,8 +1508,17 @@ static void create_widget_on_parent(lv_obj_t *parent, bool is_global, const cJSO
         lv_obj_set_clickable(arc, false);
         lv_obj_set_style_arc_color(arc, json_color(w, "color", lv_color_hex(0x38BDF8)), LV_PART_INDICATOR);
 
-        const char *val_str = extract_text_field(cJSON_GetObjectItemCaseSensitive(w, "value"), NULL);
-        int val_num = atoi(val_str);
+        const cJSON *val_j = cJSON_GetObjectItemCaseSensitive(w, "value");
+        char val_num_buf[24] = {0};
+        const char *val_str = extract_text_field(val_j, NULL);
+        int val_num = 0;
+        if (val_str[0] != '\0') {
+            val_num = atoi(val_str);
+        } else if (cJSON_IsNumber(val_j)) {
+            val_num = val_j->valueint;
+            snprintf(val_num_buf, sizeof(val_num_buf), "%g", val_j->valuedouble);
+            val_str = val_num_buf;
+        }
         lv_arc_set_value(arc, val_num);
 
         lv_obj_t *lbl = lv_label_create(arc);
@@ -1754,27 +1841,35 @@ static void apply_patch_on_core1(const cJSON *patch_root)
     }
 
     const cJSON *page_j = cJSON_GetObjectItemCaseSensitive(payload, "page");
-    bool is_global = cJSON_IsString(page_j) && strcmp(page_j->valuestring, "global") == 0;
+    const char *page_id = cJSON_IsString(page_j) ? page_j->valuestring : "global";
+    bool is_global = (strcmp(page_id, "global") == 0);
+
+    /* Persist both widget and bar patches into the in-memory config tree for all
+     * pages (active, inactive, and global) so page switches immediately render
+     * the latest sensor values instead of stale ui.config defaults. */
+    const cJSON *widgets = cJSON_GetObjectItemCaseSensitive(payload, "widgets");
+    if (cJSON_IsObject(widgets)) {
+        const cJSON *w_entry = NULL;
+        cJSON_ArrayForEach(w_entry, widgets) {
+            ob_config_patch_widget(page_id, w_entry->string, w_entry);
+        }
+    }
     const cJSON *bars = cJSON_GetObjectItemCaseSensitive(payload, "bars");
     if (cJSON_IsObject(bars)) {
         const cJSON *bar_entry = NULL;
         cJSON_ArrayForEach(bar_entry, bars) {
-            ob_config_patch_bar_slot(
-                cJSON_IsString(page_j) ? page_j->valuestring : "global",
-                bar_entry->string,
-                bar_entry);
+            ob_config_patch_bar_slot(page_id, bar_entry->string, bar_entry);
         }
     }
     if (!is_global && cJSON_IsString(page_j)) {
         char active_id[32];
         if (ob_config_get_page_id(s_active_page_idx, active_id, sizeof(active_id)) &&
             strcmp(active_id, page_j->valuestring) != 0) {
-            /* Patch is for a non-active page; ignore live LVGL update cleanly. */
+            /* Patch is for a non-active page; RAM config updated above, skip live LVGL update. */
             return;
         }
     }
 
-    const cJSON *widgets = cJSON_GetObjectItemCaseSensitive(payload, "widgets");
     if (cJSON_IsObject(widgets)) {
         const cJSON *entry = NULL;
         cJSON_ArrayForEach(entry, widgets) {
@@ -1787,21 +1882,37 @@ static void apply_patch_on_core1(const cJSON *patch_root)
                 if (v != NULL && tw->primary != NULL) {
                     const cJSON *vs = NULL;
                     const char *vt = extract_text_field(v, &vs);
-                    if (vs != NULL) apply_text_field_style(tw->primary, vs, NULL, "montserrat", 28, lv_color_white());
+                    if (vs != NULL) apply_text_field_style_patch(tw->primary, vs, "montserrat", 28, lv_color_white());
                     lv_label_set_text(tw->primary, vt);
                 }
                 if (l != NULL && tw->secondary != NULL) {
                     const cJSON *ls = NULL;
                     const char *lt = extract_text_field(l, &ls);
-                    if (ls != NULL) apply_text_field_style(tw->secondary, ls, NULL, "montserrat", 16, lv_color_hex(0xFFC800));
+                    if (ls != NULL) apply_text_field_style_patch(tw->secondary, ls, "montserrat", 16, lv_color_hex(0xFFC800));
                     lv_label_set_text(tw->secondary, lt);
                 }
                 if (u != NULL && tw->tertiary != NULL) {
                     const cJSON *us = NULL;
                     const char *ut = extract_text_field(u, &us);
-                    if (us != NULL) apply_text_field_style(tw->tertiary, us, NULL, "montserrat", 16, lv_color_hex(0xA6A6A6));
+                    if (us != NULL) apply_text_field_style_patch(tw->tertiary, us, "montserrat", 16, lv_color_hex(0xA6A6A6));
                     lv_label_set_text(tw->tertiary, ut);
                     lv_obj_set_hidden(tw->tertiary, ut[0] == '\0');
+                }
+                if (strcmp(tw->type, "icon_stat") == 0 && tw->icon != NULL) {
+                    const cJSON *ic_j = cJSON_GetObjectItemCaseSensitive(entry, "icon");
+                    const cJSON *ic_col = cJSON_GetObjectItemCaseSensitive(entry, "icon_color");
+                    if (cJSON_IsString(ic_col) && ic_col->valuestring != NULL) {
+                        ob_config_parse_hex_color(ic_col->valuestring, &tw->icon_color, NULL);
+                    }
+                    if (cJSON_IsString(ic_j) && ic_j->valuestring != NULL) {
+                        const lv_image_dsc_t *dsc = ob_storage_get_icon(ic_j->valuestring);
+                        if (dsc != NULL) {
+                            lv_image_set_src(tw->icon, dsc);
+                            apply_image_recolor_for_dsc(tw->icon, dsc, tw->icon_color);
+                        }
+                    } else if (cJSON_IsString(ic_col)) {
+                        lv_obj_set_style_image_recolor(tw->icon, tw->icon_color, 0);
+                    }
                 }
                 if (tw->primary != NULL && tw->tertiary != NULL) {
                     const lv_font_t *vf = lv_obj_get_style_text_font(tw->primary, 0);
@@ -1848,7 +1959,7 @@ static void apply_patch_on_core1(const cJSON *patch_root)
                     const cJSON *st_style = NULL;
                     const char *st_txt = extract_text_field(st_j, &st_style);
                     if (st_style != NULL && tw->quaternary != NULL) {
-                        apply_text_field_style(tw->quaternary, st_style, NULL, "montserrat", 14, tw->icon_color);
+                        apply_text_field_style_patch(tw->quaternary, st_style, "montserrat", 14, tw->icon_color);
                     }
                     update_media_player_state(
                         tw, st_j ? st_txt : NULL,
@@ -1865,7 +1976,7 @@ static void apply_patch_on_core1(const cJSON *patch_root)
                     const cJSON *ts = NULL;
                     const char *tt = extract_text_field(t_j, &ts);
                     if (ts != NULL) {
-                        apply_text_field_style(tw->primary, ts, NULL, "montserrat", 18, lv_color_white());
+                        apply_text_field_style_patch(tw->primary, ts, "montserrat", 18, lv_color_white());
                         lv_obj_set_height(tw->primary, lv_font_get_line_height(lv_obj_get_style_text_font(tw->primary, 0)));
                     }
                     lv_label_set_text(tw->primary, tt);
@@ -1878,7 +1989,7 @@ static void apply_patch_on_core1(const cJSON *patch_root)
                     const cJSON *ars = NULL;
                     const char *art = extract_text_field(ar_j, &ars);
                     if (ars != NULL) {
-                        apply_text_field_style(tw->secondary, ars, NULL, "montserrat", 18, lv_color_white());
+                        apply_text_field_style_patch(tw->secondary, ars, "montserrat", 18, lv_color_white());
                         lv_obj_set_height(tw->secondary, lv_font_get_line_height(lv_obj_get_style_text_font(tw->secondary, 0)));
                     }
                     lv_label_set_text(tw->secondary, art);
@@ -1893,7 +2004,7 @@ static void apply_patch_on_core1(const cJSON *patch_root)
                     const cJSON *als = NULL;
                     const char *alt = extract_text_field(al_j, &als);
                     if (als != NULL) {
-                        apply_text_field_style(tw->tertiary, als, NULL, "montserrat", 18, lv_color_white());
+                        apply_text_field_style_patch(tw->tertiary, als, "montserrat", 18, lv_color_white());
                         lv_obj_set_height(tw->tertiary, lv_font_get_line_height(lv_obj_get_style_text_font(tw->tertiary, 0)));
                     }
                     lv_label_set_text(tw->tertiary, alt);
@@ -1922,14 +2033,31 @@ static void apply_patch_on_core1(const cJSON *patch_root)
                 if (t != NULL && tw->primary != NULL) {
                     const cJSON *ts = NULL;
                     const char *tt = extract_text_field(t, &ts);
-                    if (ts != NULL) apply_text_field_style(tw->primary, ts, NULL, "montserrat", 16, lv_color_white());
+                    if (ts != NULL) {
+                        apply_text_field_style_patch(tw->primary, ts, "montserrat", 16, lv_color_white());
+                    } else {
+                        apply_text_field_style_patch(tw->primary, entry, "montserrat", 16, lv_color_white());
+                    }
                     lv_label_set_text(tw->primary, tt);
+                } else if (tw->primary != NULL) {
+                    apply_text_field_style_patch(tw->primary, entry, "montserrat", 16, lv_color_white());
                 }
             } else if (strcmp(tw->type, "arc_gauge") == 0) {
                 const cJSON *v = cJSON_GetObjectItemCaseSensitive(entry, "value");
-                if (cJSON_IsString(v) && tw->root != NULL && tw->primary != NULL) {
-                    lv_arc_set_value(tw->root, atoi(v->valuestring));
-                    lv_label_set_text(tw->primary, v->valuestring);
+                if (tw->root != NULL && tw->primary != NULL) {
+                    if (cJSON_IsString(v) && v->valuestring != NULL) {
+                        lv_arc_set_value(tw->root, atoi(v->valuestring));
+                        lv_label_set_text(tw->primary, v->valuestring);
+                    } else if (cJSON_IsNumber(v)) {
+                        char vbuf[24];
+                        snprintf(vbuf, sizeof(vbuf), "%g", v->valuedouble);
+                        lv_arc_set_value(tw->root, v->valueint);
+                        lv_label_set_text(tw->primary, vbuf);
+                    }
+                    if (cJSON_HasObjectItem(entry, "color")) {
+                        lv_obj_set_style_arc_color(
+                            tw->root, json_color(entry, "color", lv_color_hex(0x38BDF8)), LV_PART_INDICATOR);
+                    }
                 }
             } else if (strcmp(tw->type, "bar_graph") == 0) {
                 render_bar_graph_bars(tw, entry);
@@ -1942,6 +2070,18 @@ static void apply_patch_on_core1(const cJSON *patch_root)
     if (cJSON_IsObject(bars)) {
         const cJSON *entry = NULL;
         cJSON_ArrayForEach(entry, bars) {
+            if (is_global) {
+                bool overridden = false;
+                if (ob_config_lock()) {
+                    const cJSON *page = ob_config_get_page_locked(s_active_page_idx);
+                    const cJSON *p_bars = cJSON_GetObjectItemCaseSensitive(page, "bars");
+                    overridden = (cJSON_IsObject(p_bars) && cJSON_HasObjectItem(p_bars, entry->string));
+                    ob_config_unlock();
+                }
+                if (overridden) {
+                    continue;
+                }
+            }
             for (uint8_t bar = 1; bar <= s_topology.bar_count && bar <= 3; bar++) {
                 for (uint8_t s = 0; s < 2; s++) {
                     char slot_name[16];
@@ -2443,7 +2583,11 @@ int ob_ui_get_active_page_index(void)
 static esp_err_t post_msg(const ui_msg_t *msg)
 {
     if (s_ui_queue == NULL) return ESP_ERR_INVALID_STATE;
-    return (xQueueSend(s_ui_queue, msg, pdMS_TO_TICKS(50)) == pdTRUE) ? ESP_OK : ESP_ERR_TIMEOUT;
+    if (xQueueSend(s_ui_queue, msg, pdMS_TO_TICKS(200)) == pdTRUE) {
+        return ESP_OK;
+    }
+    ESP_LOGW(TAG, "UI queue full; dropped message type=%d", (int)msg->type);
+    return ESP_ERR_TIMEOUT;
 }
 
 esp_err_t ob_ui_post_reload_config(void)

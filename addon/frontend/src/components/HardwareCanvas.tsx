@@ -494,65 +494,77 @@ const WidgetRenderer: React.FC<{
             ];
       const showTicks = widget.show_ticks !== false;
       const chartW = Math.max(80, bars.length * (barW + gap));
+      const axisFont = widget.font ?? "montserrat";
+      const axisSize = widget.size ?? 14;
+      const axisColor = widget.color ?? "#94A3B8";
+      const axisTextStyle = textStyle(axisFont, axisSize, axisColor);
+      const hasY = Boolean(widget.y_labels);
       return (
-        <div className="flex flex-col gap-0.5">
-          <div className="flex items-end gap-0.5">
-            {widget.y_labels && (
-              <div
-                className="flex flex-col items-end justify-between"
-                style={{
-                  height: `${h}px`,
-                  ...textStyle("montserrat", 14, "#94A3B8")
-                }}
-              >
-                <div className="flex items-center justify-end gap-0.5">
-                  <span>{widget.y_labels[1] ?? String(maxVal)}</span>
-                  {showTicks && <span className="inline-block h-px w-1 bg-white" />}
-                </div>
-                <div className="flex items-center justify-end gap-0.5">
-                  <span>{widget.y_labels[0] ?? String(minVal)}</span>
-                  {showTicks && <span className="inline-block h-px w-1 bg-white" />}
-                </div>
-              </div>
-            )}
+        <div
+          className={
+            hasY
+              ? "inline-grid grid-cols-[auto_auto] gap-x-0.5 gap-y-0.5"
+              : "inline-grid grid-cols-[auto] gap-y-0.5"
+          }
+        >
+          {hasY && (
             <div
-              className="flex items-end border-b border-l border-slate-600 pl-[2px] pb-[1px]"
-              style={{ height: `${h}px`, minWidth: `${chartW}px`, gap: `${gap}px` }}
+              className="flex flex-col items-end justify-between"
+              style={{
+                height: `${h}px`,
+                ...axisTextStyle
+              }}
             >
-              {bars.map((b, idx) => {
-                const norm = Math.max(0, Math.min(1, (b.v - minVal) / span));
-                const barH = Math.max(widget.min_bar_h ?? 2, Math.round(norm * (h - 6)));
-                return (
-                  <div
-                    key={idx}
-                    style={{
-                      width: `${barW}px`,
-                      height: `${barH}px`,
-                      backgroundColor: b.c
-                    }}
-                  />
-                );
-              })}
+              <div className="flex items-center justify-end gap-0.5">
+                <span>{widget.y_labels?.[1] ?? String(maxVal)}</span>
+                {showTicks && <span className="inline-block h-px w-1 bg-white" />}
+              </div>
+              <div className="flex items-center justify-end gap-0.5">
+                <span>{widget.y_labels?.[0] ?? String(minVal)}</span>
+                {showTicks && <span className="inline-block h-px w-1 bg-white" />}
+              </div>
             </div>
+          )}
+          <div
+            className="flex items-end border-b border-l border-slate-600 pl-[2px] pb-[1px]"
+            style={{ height: `${h}px`, minWidth: `${chartW}px`, gap: `${gap}px` }}
+          >
+            {bars.map((b, idx) => {
+              const norm = Math.max(0, Math.min(1, (b.v - minVal) / span));
+              const barH = Math.max(widget.min_bar_h ?? 2, Math.round(norm * (h - 6)));
+              return (
+                <div
+                  key={idx}
+                  style={{
+                    width: `${barW}px`,
+                    height: `${barH}px`,
+                    backgroundColor: b.c
+                  }}
+                />
+              );
+            })}
           </div>
           {(widget.x_labels || showTicks) && (
-            <div className="flex flex-col pl-[34px]">
-              {showTicks && (
-                <div className="flex justify-between">
-                  <span className="inline-block h-1 w-px bg-white" />
-                  <span className="inline-block h-1 w-px bg-white" />
-                </div>
-              )}
-              {widget.x_labels && (
-                <div
-                  className="mt-px flex justify-between"
-                  style={textStyle("montserrat", 14, "#94A3B8")}
-                >
-                  <span>{widget.x_labels[0]}</span>
-                  <span>{widget.x_labels[1]}</span>
-                </div>
-              )}
-            </div>
+            <>
+              {hasY && <div />}
+              <div className="flex flex-col">
+                {showTicks && (
+                  <div className="flex justify-between">
+                    <span className="inline-block h-1 w-px bg-white" />
+                    <span className="inline-block h-1 w-px bg-white" />
+                  </div>
+                )}
+                {widget.x_labels && (
+                  <div
+                    className="mt-px flex justify-between"
+                    style={axisTextStyle}
+                  >
+                    <span>{widget.x_labels[0]}</span>
+                    <span>{widget.x_labels[1]}</span>
+                  </div>
+                )}
+              </div>
+            </>
           )}
         </div>
       );
@@ -653,7 +665,7 @@ const WidgetRenderer: React.FC<{
                   x2={op.x2 ?? op.x + 10}
                   y2={op.y2 ?? op.y}
                   stroke={op.c ?? "#FFFFFF"}
-                  strokeWidth={1}
+                  strokeWidth={op.w ?? 1}
                 />
               );
             }
@@ -677,6 +689,8 @@ const WidgetRenderer: React.FC<{
     return null;
   };
 
+  const isInactive = widget.active === false;
+
   return (
     <button
       type="button"
@@ -684,8 +698,8 @@ const WidgetRenderer: React.FC<{
         e.stopPropagation();
         onSelect();
       }}
-      title={`${WIDGET_TYPE_LABELS[widget.type] ?? widget.type} · ${widget.id} (${isTopLayer ? "lv_layer_top" : "page"})`}
-      className={`absolute flex w-max items-start rounded-sm p-0 border-0 leading-none transition ${ringClass} ${isTopLayer ? "z-20" : "z-10"}`}
+      title={`${WIDGET_TYPE_LABELS[widget.type] ?? widget.type} · ${widget.id} (${isTopLayer ? "lv_layer_top" : "page"})${isInactive ? " · Inactive" : ""}`}
+      className={`absolute flex w-max items-start rounded-sm p-0 border-0 leading-none transition ${ringClass} ${isTopLayer ? "z-20" : "z-10"} ${isInactive ? "opacity-35 outline outline-1 outline-dashed outline-amber-400/70" : ""}`}
       style={style}
     >
       {renderBody()}
@@ -763,8 +777,11 @@ export const HardwareCanvas: React.FC<HardwareCanvasProps> = ({
       0.75
     );
 
-    const badgeColor =
-      resolved.source === "override"
+    const isBarInactive = cfg?.active === false;
+    const badgeLabel = isBarInactive ? "inactive" : resolved.source;
+    const badgeColor = isBarInactive
+      ? "bg-amber-500/20 text-amber-300 border-amber-500/40"
+      : resolved.source === "override"
         ? "bg-sky-500/20 text-sky-300 border-sky-500/40"
         : resolved.source === "global"
           ? "bg-slate-700/60 text-slate-300 border-slate-600"
@@ -779,7 +796,7 @@ export const HardwareCanvas: React.FC<HardwareCanvasProps> = ({
           <span
             className={`rounded border px-1 py-0.2 text-[8px] font-medium uppercase ${badgeColor}`}
           >
-            {resolved.source}
+            {badgeLabel}
           </span>
         </div>
         <button
@@ -789,8 +806,10 @@ export const HardwareCanvas: React.FC<HardwareCanvasProps> = ({
             iconDef && !labelText && !subText ? "justify-center px-0" : "gap-2 px-2"
           } ${
             isSelected
-              ? "border-sky-400 ring-2 ring-sky-400/50"
-              : "border-slate-700 hover:border-slate-500"
+              ? `border-sky-400 ring-2 ring-sky-400/50 ${isBarInactive ? "opacity-60 border-dashed" : ""}`
+              : isBarInactive
+                ? "border-dashed border-amber-500/50 opacity-45 hover:border-amber-400"
+                : "border-slate-700 hover:border-slate-500"
           }`}
         >
           {resolved.source === "blanked" ? (
@@ -868,19 +887,23 @@ export const HardwareCanvas: React.FC<HardwareCanvasProps> = ({
               selection.slot === slot &&
               selection.gesture === gesture;
             const hasBinding = btnRes.source !== "unset";
+            const isBtnInactive = btnRes.config?.active === false;
             return (
               <button
                 key={gesture}
                 type="button"
                 onClick={() => onSelect({ kind: "button", slot, gesture })}
+                title={isBtnInactive ? `${slot} (${gesture}) · Inactive` : undefined}
                 className={`rounded border px-2 py-0.5 text-[10px] font-medium capitalize transition ${
                   btnSel
-                    ? "border-sky-400 bg-sky-500/20 text-sky-200"
-                    : hasBinding
-                      ? btnRes.source === "override"
-                        ? "border-sky-600/60 bg-slate-800 text-sky-300"
-                        : "border-slate-700 bg-slate-800/80 text-slate-200"
-                      : "border-slate-800 bg-slate-900 text-slate-500 hover:border-slate-700"
+                    ? `border-sky-400 bg-sky-500/20 text-sky-200 ${isBtnInactive ? "line-through opacity-75" : ""}`
+                    : isBtnInactive
+                      ? "border-dashed border-amber-500/50 bg-slate-900/80 text-amber-300/70 line-through"
+                      : hasBinding
+                        ? btnRes.source === "override"
+                          ? "border-sky-600/60 bg-slate-800 text-sky-300"
+                          : "border-slate-700 bg-slate-800/80 text-slate-200"
+                        : "border-slate-800 bg-slate-900 text-slate-500 hover:border-slate-700"
                 }`}
               >
                 {gesture}
@@ -961,15 +984,15 @@ export const HardwareCanvas: React.FC<HardwareCanvasProps> = ({
               mainSlot,
               "short"
             );
-            const anyBound = (["short", "long", "double"] as ButtonGesture[]).some(
-              (g) =>
-                resolveButtonAction(
-                  device,
-                  activeLayer === "global" ? null : activePage,
-                  mainSlot,
-                  g
-                ).source !== "unset"
-            );
+            const anyBound = (["short", "long", "double"] as ButtonGesture[]).some((g) => {
+              const res = resolveButtonAction(
+                device,
+                activeLayer === "global" ? null : activePage,
+                mainSlot,
+                g
+              );
+              return res.source !== "unset" && res.config?.active !== false;
+            });
             const btnCapSelected =
               selection?.kind === "button" && selection.slot === mainSlot;
 
@@ -985,7 +1008,7 @@ export const HardwareCanvas: React.FC<HardwareCanvasProps> = ({
                   className={`flex h-6 w-6 items-center justify-center rounded border transition ${
                     btnCapSelected
                       ? "border-sky-400 bg-sky-500/20 ring-2 ring-sky-400/50"
-                      : anyBound || shortRes.source !== "unset"
+                      : anyBound || (shortRes.source !== "unset" && shortRes.config?.active !== false)
                         ? "border-slate-500 bg-slate-800 hover:border-sky-400"
                         : "border-slate-700 bg-slate-900 hover:border-slate-500"
                   }`}
@@ -1005,19 +1028,23 @@ export const HardwareCanvas: React.FC<HardwareCanvasProps> = ({
                       selection.slot === mainSlot &&
                       selection.gesture === gesture;
                     const hasBinding = btnRes.source !== "unset";
+                    const isBtnInactive = btnRes.config?.active === false;
                     return (
                       <button
                         key={gesture}
                         type="button"
                         onClick={() => onSelect({ kind: "button", slot: mainSlot, gesture })}
+                        title={isBtnInactive ? `${mainSlot} (${gesture}) · Inactive` : undefined}
                         className={`rounded border px-1.5 py-0.5 text-[10px] font-medium capitalize transition ${
                           btnSel
-                            ? "border-sky-400 bg-sky-500/20 text-sky-200"
-                            : hasBinding
-                              ? btnRes.source === "override"
-                                ? "border-sky-600/60 bg-slate-800 text-sky-300"
-                                : "border-slate-700 bg-slate-800/80 text-slate-200"
-                              : "border-slate-800 bg-slate-900 text-slate-500 hover:border-slate-700"
+                            ? `border-sky-400 bg-sky-500/20 text-sky-200 ${isBtnInactive ? "line-through opacity-75" : ""}`
+                            : isBtnInactive
+                              ? "border-dashed border-amber-500/50 bg-slate-900/80 text-amber-300/70 line-through"
+                              : hasBinding
+                                ? btnRes.source === "override"
+                                  ? "border-sky-600/60 bg-slate-800 text-sky-300"
+                                  : "border-slate-700 bg-slate-800/80 text-slate-200"
+                                : "border-slate-800 bg-slate-900 text-slate-500 hover:border-slate-700"
                         }`}
                       >
                         {gesture}

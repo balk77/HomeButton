@@ -98,6 +98,12 @@ size_t ob_config_collect_page_icons(int page_idx, char out_ids[][33], size_t max
 void ob_config_patch_bar_slot(const char *page_id, const char *slot_name, const cJSON *patch_obj);
 
 /**
+ * @brief Merge patched fields into a main-display widget in the active RAM config
+ *        tree so page switches and full redraws reflect the latest sensor/widget patches.
+ */
+void ob_config_patch_widget(const char *page_id, const char *widget_id, const cJSON *patch_obj);
+
+/**
  * @brief Parse "#RRGGBB" into lv_color_t and/or ob_rgb_t.
  */
 bool ob_config_parse_hex_color(const char *hex, lv_color_t *out_lv, ob_rgb_t *out_rgb);

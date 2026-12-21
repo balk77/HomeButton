@@ -31,8 +31,15 @@ _STUDIO_BINDING_KEYS = frozenset(
     {"mode", "entity_id", "decimals", "prefix", "suffix", "fallback", "template"}
 )
 _SERVER_BUTTON_KEYS = frozenset(
-    {"ha_action", "media_action", "media_entity_id", "action", "entity_id"}
+    {"active", "ha_action", "media_action", "media_entity_id", "action", "entity_id"}
 )
+
+
+def is_element_active(item: Any) -> bool:
+    """Return True unless a widget, bar slot, or button binding explicitly sets active=False."""
+    if not isinstance(item, dict):
+        return False
+    return item.get("active") is not False
 
 
 def normalize_hex_color(color: Any, default: str = DEFAULT_TEXT_COLOR) -> str:
@@ -180,22 +187,41 @@ def default_global_config() -> dict[str, Any]:
     }
 
 
-def _strip_ha_actions_from_buttons(buttons: dict[str, Any]) -> dict[str, Any]:
-    """Return a deep copy of button bindings with server-only HA/media actions removed."""
+def _strip_ha_actions_from_buttons(
+    buttons: dict[str, Any],
+    *,
+    global_buttons: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Return a deep copy of active button bindings with server-only keys removed."""
     cleaned: dict[str, Any] = {}
     for slot, actions in (buttons or {}).items():
         if not isinstance(actions, dict):
             continue
         slot_clean: dict[str, Any] = {}
+        global_slot = (global_buttons or {}).get(slot) if isinstance(global_buttons, dict) else None
         for event_type, cfg in actions.items():
-            if isinstance(cfg, dict):
-                entry = {
-                    k: copy.deepcopy(v)
-                    for k, v in cfg.items()
-                    if k not in _SERVER_BUTTON_KEYS
-                }
-                slot_clean[event_type] = entry
-        cleaned[slot] = slot_clean
+            if not isinstance(cfg, dict):
+                continue
+            if not is_element_active(cfg):
+                # If a page disables a non-double gesture that global binds to a local action,
+                # emit an empty object so the ESP32 does not fall back to the global local action.
+                global_cfg = global_slot.get(event_type) if isinstance(global_slot, dict) else None
+                if (
+                    event_type != "double"
+                    and isinstance(global_cfg, dict)
+                    and is_element_active(global_cfg)
+                    and global_cfg.get("local")
+                ):
+                    slot_clean[event_type] = {}
+                continue
+            entry = {
+                k: copy.deepcopy(v)
+                for k, v in cfg.items()
+                if k not in _SERVER_BUTTON_KEYS
+            }
+            slot_clean[event_type] = entry
+        if slot_clean:
+            cleaned[slot] = slot_clean
     return cleaned
 
 
@@ -207,7 +233,7 @@ def _compile_widget_for_esp32(widget: dict[str, Any]) -> dict[str, Any]:
     cleaned: dict[str, Any] = {
         k: copy.deepcopy(v)
         for k, v in widget.items()
-        if k not in ("script", "script_source", "binding", "bindings", "entity_picture")
+        if k not in ("active", "script", "script_source", "binding", "bindings", "entity_picture")
     }
 
     if w_type in ("stat_block", "icon_stat"):
@@ -372,6 +398,7 @@ def _compile_bar_slot_for_esp32(bar_cfg: dict[str, Any]) -> dict[str, Any]:
         for k, v in bar_cfg.items()
         if k
         not in (
+            "active",
             "binding",
             "bindings",
             "script",
@@ -426,8 +453,13 @@ def _compile_bar_slot_for_esp32(bar_cfg: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _strip_layer_for_esp32(layer: dict[str, Any]) -> dict[str, Any]:
-    """Strip server-only metadata and normalize typography for a global or page layer."""
+def _strip_layer_for_esp32(
+    layer: dict[str, Any],
+    *,
+    is_page: bool = False,
+    global_buttons: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Strip server-only metadata, omit inactive elements, and normalize typography."""
     out: dict[str, Any] = {}
     if "id" in layer:
         out["id"] = layer["id"]
@@ -439,7 +471,7 @@ def _strip_layer_for_esp32(layer: dict[str, Any]) -> dict[str, Any]:
         main_copy = copy.deepcopy(layer["main"])
         widgets = []
         for widget in main_copy.get("widgets", []):
-            if isinstance(widget, dict):
+            if isinstance(widget, dict) and is_element_active(widget):
                 widgets.append(_compile_widget_for_esp32(widget))
         main_copy["widgets"] = widgets
         out["main"] = main_copy
@@ -449,10 +481,18 @@ def _strip_layer_for_esp32(layer: dict[str, Any]) -> dict[str, Any]:
             if bar_cfg is None:
                 bars_copy[slot] = None
             elif isinstance(bar_cfg, dict):
+                if not is_element_active(bar_cfg):
+                    # On a page, explicit null blanks any inherited global bar; on global, omit it.
+                    if is_page:
+                        bars_copy[slot] = None
+                    continue
                 bars_copy[slot] = _compile_bar_slot_for_esp32(bar_cfg)
         out["bars"] = bars_copy
     if "buttons" in layer:
-        out["buttons"] = _strip_ha_actions_from_buttons(layer.get("buttons") or {})
+        out["buttons"] = _strip_ha_actions_from_buttons(
+            layer.get("buttons") or {},
+            global_buttons=global_buttons if is_page else None,
+        )
     if "leds" in layer:
         out["leds"] = copy.deepcopy(layer["leds"])
     return out
@@ -489,11 +529,13 @@ def compile_ui_patch_for_esp32(message: dict[str, Any]) -> dict[str, Any]:
 
 def compile_ui_config(device: dict[str, Any]) -> dict[str, Any]:
     """Compile a device document from /data/devices.json into an ESP32 ui.config message."""
+    raw_global = device.get("global") or default_global_config()
+    global_buttons = raw_global.get("buttons") if isinstance(raw_global, dict) else None
     payload = {
         "config_rev": int(device.get("config_rev", 1)),
-        "global": _strip_layer_for_esp32(device.get("global") or default_global_config()),
+        "global": _strip_layer_for_esp32(raw_global, is_page=False),
         "pages": [
-            _strip_layer_for_esp32(page)
+            _strip_layer_for_esp32(page, is_page=True, global_buttons=global_buttons)
             for page in (device.get("pages") or [])
             if isinstance(page, dict)
         ],
@@ -506,7 +548,7 @@ def compile_ui_config(device: dict[str, Any]) -> dict[str, Any]:
 
 
 def collect_icon_ids(device: dict[str, Any]) -> list[str]:
-    """Collect unique icon asset_ids referenced across global and page layers."""
+    """Collect unique icon asset_ids referenced by active elements across global and page layers."""
     seen: list[str] = []
 
     def _add(asset_id: Any) -> None:
@@ -525,7 +567,7 @@ def collect_icon_ids(device: dict[str, Any]) -> list[str]:
         bars = layer.get("bars") or {}
         if isinstance(bars, dict):
             for slot_cfg in bars.values():
-                if isinstance(slot_cfg, dict):
+                if isinstance(slot_cfg, dict) and is_element_active(slot_cfg):
                     _add(slot_cfg.get("icon"))
                     bindings = slot_cfg.get("bindings")
                     if isinstance(bindings, dict):
@@ -536,7 +578,7 @@ def collect_icon_ids(device: dict[str, Any]) -> list[str]:
         main = layer.get("main") or {}
         if isinstance(main, dict):
             for widget in main.get("widgets") or []:
-                if isinstance(widget, dict):
+                if isinstance(widget, dict) and is_element_active(widget):
                     _add(widget.get("icon"))
                     if widget.get("type") == "media_player":
                         if widget.get("show_state", True):
@@ -556,7 +598,7 @@ def collect_icon_ids(device: dict[str, Any]) -> list[str]:
 
 
 def collect_referenced_entity_ids(device: dict[str, Any]) -> set[str]:
-    """Extract all HA entity_ids referenced by bindings, templates, scripts, and media widgets."""
+    """Extract all HA entity_ids referenced by active bindings, templates, scripts, and media widgets."""
     found: set[str] = set()
 
     def _add_entity(val: Any) -> None:
@@ -583,7 +625,7 @@ def collect_referenced_entity_ids(device: dict[str, Any]) -> set[str]:
         main = layer.get("main") or {}
         if isinstance(main, dict):
             for widget in main.get("widgets") or []:
-                if not isinstance(widget, dict):
+                if not isinstance(widget, dict) or not is_element_active(widget):
                     continue
                 _add_entity(widget.get("entity_id"))
                 _scan_text(widget.get("template"))
@@ -593,7 +635,7 @@ def collect_referenced_entity_ids(device: dict[str, Any]) -> set[str]:
         bars = layer.get("bars") or {}
         if isinstance(bars, dict):
             for slot_cfg in bars.values():
-                if not isinstance(slot_cfg, dict):
+                if not isinstance(slot_cfg, dict) or not is_element_active(slot_cfg):
                     continue
                 _scan_text(slot_cfg.get("script"))
                 for key in ("label", "sub"):
@@ -609,13 +651,13 @@ def collect_media_player_widgets(
     device: dict[str, Any],
     page_id: str | None = None,
 ) -> list[tuple[str, dict[str, Any]]]:
-    """Return `(layer_id, widget)` pairs for media_player widgets in global and matching pages."""
+    """Return `(layer_id, widget)` pairs for active media_player widgets in global and matching pages."""
     found: list[tuple[str, dict[str, Any]]] = []
 
     global_layer = device.get("global") or {}
     if isinstance(global_layer, dict):
         for w in (global_layer.get("main") or {}).get("widgets") or []:
-            if isinstance(w, dict) and w.get("type") == "media_player":
+            if isinstance(w, dict) and is_element_active(w) and w.get("type") == "media_player":
                 found.append(("global", w))
 
     for page in device.get("pages") or []:
@@ -625,23 +667,33 @@ def collect_media_player_widgets(
         if page_id is not None and pid != page_id:
             continue
         for w in (page.get("main") or {}).get("widgets") or []:
-            if isinstance(w, dict) and w.get("type") == "media_player":
+            if isinstance(w, dict) and is_element_active(w) and w.get("type") == "media_player":
                 found.append((pid, w))
 
     return found
 
 
 def find_page_media_entity(device: dict[str, Any], page_id: str | None) -> str | None:
-    """Resolve the media_player entity_id on the active page (falling back to global)."""
+    """Resolve the active media_player entity_id on the active page (falling back to global)."""
     if page_id:
         for page in device.get("pages") or []:
             if isinstance(page, dict) and page.get("id") == page_id:
                 for w in (page.get("main") or {}).get("widgets") or []:
-                    if isinstance(w, dict) and w.get("type") == "media_player" and w.get("entity_id"):
+                    if (
+                        isinstance(w, dict)
+                        and is_element_active(w)
+                        and w.get("type") == "media_player"
+                        and w.get("entity_id")
+                    ):
                         return str(w["entity_id"])
                 break
     for w in ((device.get("global") or {}).get("main") or {}).get("widgets") or []:
-        if isinstance(w, dict) and w.get("type") == "media_player" and w.get("entity_id"):
+        if (
+            isinstance(w, dict)
+            and is_element_active(w)
+            and w.get("type") == "media_player"
+            and w.get("entity_id")
+        ):
             return str(w["entity_id"])
     return None
 
@@ -652,17 +704,17 @@ def resolve_button_action(
     slot: str,
     event_type: str,
 ) -> dict[str, Any] | None:
-    """Resolve page.buttons[slot][event_type] ?? global.buttons[slot][event_type]."""
+    """Resolve active page.buttons[slot][event_type] ?? global.buttons[slot][event_type]."""
     if page_id:
         for page in device.get("pages") or []:
             if isinstance(page, dict) and page.get("id") == page_id:
                 page_btn = ((page.get("buttons") or {}).get(slot) or {}).get(event_type)
                 if isinstance(page_btn, dict):
-                    return page_btn
+                    return page_btn if is_element_active(page_btn) else None
                 break
     global_btn = (((device.get("global") or {}).get("buttons") or {}).get(slot) or {}).get(event_type)
     if isinstance(global_btn, dict):
-        return global_btn
+        return global_btn if is_element_active(global_btn) else None
     return None
 
 

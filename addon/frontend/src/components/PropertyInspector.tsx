@@ -503,6 +503,9 @@ export const PropertyInspector: React.FC<PropertyInspectorProps> = ({
       base.max = 0.32;
       base.y_labels = ["0.08", "0.32"];
       base.x_labels = ["14:00", "20:00"];
+      base.font = "montserrat";
+      base.size = 14;
+      base.color = "#94A3B8";
       base.bars = [
         { v: 0.14, c: "#008000" },
         { v: 0.08, c: "#00FF00" },
@@ -823,6 +826,22 @@ export const PropertyInspector: React.FC<PropertyInspectorProps> = ({
             <Trash2 className="h-3.5 w-3.5" />
           </button>
         </div>
+
+        {/* Active Toggle */}
+        <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1.5 text-xs text-slate-200">
+          <span className="flex items-center gap-2 font-medium">
+            <input
+              type="checkbox"
+              checked={widget.active !== false}
+              onChange={(e) => patchWidget({ active: e.target.checked })}
+              className="rounded border-slate-700 bg-slate-900"
+            />
+            Active
+          </span>
+          {widget.active === false && (
+            <span className="text-[10px] text-amber-300">Hidden on device</span>
+          )}
+        </label>
 
         {/* Copy Widget to Page / Layer */}
         <div className="flex flex-col gap-1">
@@ -1348,6 +1367,21 @@ export const PropertyInspector: React.FC<PropertyInspectorProps> = ({
               </div>
             </div>
 
+            <div className="flex flex-col gap-2 rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-300">
+                Axis Labels Typography
+              </span>
+              <TypographyControls
+                font={widget.font}
+                size={widget.size}
+                color={widget.color}
+                defaultFont="montserrat"
+                defaultSize={14}
+                defaultColor="#94A3B8"
+                onChange={(typo) => patchWidget(typo)}
+              />
+            </div>
+
             <PythonScriptSection
               kind="bar_graph"
               script={widget.script}
@@ -1416,15 +1450,17 @@ export const PropertyInspector: React.FC<PropertyInspectorProps> = ({
                       '        ops.append({"op": "fill_rect", "x": 2, "y": 2, "w": fill_w, "h": 8, "c": fill_c})',
                       "    if dis > 0.01:",
                       "        ops.extend([",
-                      '            {"op": "fill_rect", "x": 33, "y": 0, "w": 2, "h": 12, "c": "#FFFFFF"},',
-                      '            {"op": "line", "x": 33, "y": 11, "x2": 29, "y2": 7, "c": "#FFFFFF"},',
-                      '            {"op": "line", "x": 34, "y": 11, "x2": 38, "y2": 7, "c": "#FFFFFF"},',
+                      '            {"op": "fill_rect", "x": 34, "y": 0, "w": 2, "h": 7, "c": "#FFFFFF"},',
+                      '            {"op": "fill_rect", "x": 30, "y": 7, "w": 10, "h": 2, "c": "#FFFFFF"},',
+                      '            {"op": "fill_rect", "x": 32, "y": 9, "w": 6, "h": 2, "c": "#FFFFFF"},',
+                      '            {"op": "fill_rect", "x": 34, "y": 11, "w": 2, "h": 2, "c": "#FFFFFF"},',
                       "        ])",
                       "    elif chg > 0.01:",
                       "        ops.extend([",
-                      '            {"op": "fill_rect", "x": 33, "y": 0, "w": 2, "h": 12, "c": "#FFFFFF"},',
-                      '            {"op": "line", "x": 33, "y": 0, "x2": 29, "y2": 4, "c": "#FFFFFF"},',
-                      '            {"op": "line", "x": 34, "y": 0, "x2": 38, "y2": 4, "c": "#FFFFFF"},',
+                      '            {"op": "fill_rect", "x": 34, "y": 0, "w": 2, "h": 2, "c": "#FFFFFF"},',
+                      '            {"op": "fill_rect", "x": 32, "y": 2, "w": 6, "h": 2, "c": "#FFFFFF"},',
+                      '            {"op": "fill_rect", "x": 30, "y": 4, "w": 10, "h": 2, "c": "#FFFFFF"},',
+                      '            {"op": "fill_rect", "x": 34, "y": 6, "w": 2, "h": 7, "c": "#FFFFFF"},',
                       "        ])",
                       "    elif nom:",
                       '        ops.append({"op": "text", "x": 28, "y": 0, "font": "montserrat", "size": 14, "c": "#FFFFFF", "text": "NoM"})',
@@ -1612,6 +1648,21 @@ export const PropertyInspector: React.FC<PropertyInspectorProps> = ({
               })}
             </div>
 
+            <div className="flex flex-col gap-2 rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-300">
+                Axis Labels Typography
+              </span>
+              <TypographyControls
+                font={widget.font}
+                size={widget.size}
+                color={widget.color}
+                defaultFont="montserrat"
+                defaultSize={14}
+                defaultColor="#94A3B8"
+                onChange={(typo) => patchWidget(typo)}
+              />
+            </div>
+
             <PythonScriptSection
               kind="canvas"
               script={widget.script}
@@ -1687,6 +1738,22 @@ export const PropertyInspector: React.FC<PropertyInspectorProps> = ({
             </div>
           )}
         </div>
+
+        {/* Active Toggle */}
+        <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1.5 text-xs text-slate-200">
+          <span className="flex items-center gap-2 font-medium">
+            <input
+              type="checkbox"
+              checked={resolved.source !== "blanked" && barCfg.active !== false}
+              onChange={(e) => writeBarSlot({ ...barCfg, active: e.target.checked })}
+              className="rounded border-slate-700 bg-slate-900"
+            />
+            Active
+          </span>
+          {barCfg.active === false && (
+            <span className="text-[10px] text-amber-300">Hidden on device</span>
+          )}
+        </label>
 
         {(() => {
           const barLabelText =
@@ -2002,6 +2069,22 @@ export const PropertyInspector: React.FC<PropertyInspectorProps> = ({
             </button>
           ))}
         </div>
+
+        {/* Active Toggle */}
+        <label className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1.5 text-xs text-slate-200">
+          <span className="flex items-center gap-2 font-medium">
+            <input
+              type="checkbox"
+              checked={action.active !== false}
+              onChange={(e) => writeAction({ ...action, active: e.target.checked })}
+              className="rounded border-slate-700 bg-slate-900"
+            />
+            Active
+          </span>
+          {action.active === false && (
+            <span className="text-[10px] text-amber-300">Disabled on device</span>
+          )}
+        </label>
 
         <div className="grid grid-cols-2 gap-2">
           <div>
