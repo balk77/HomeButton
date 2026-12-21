@@ -2,6 +2,6 @@
 # shellcheck shell=bash
 set -euo pipefail
 
-bashio::log.info "Starting OpenButton Studio..."
-cd /opt/openbutton
+bashio::log.info "Starting HomeButton Studio..."
+cd /opt/homebutton
 exec /opt/venv/bin/python -m app.main

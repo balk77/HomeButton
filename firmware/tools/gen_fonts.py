@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate LVGL 9 static C font files from TTF sources using Pillow (FreeType).
 
-Generates the 7 OpenButton Studio v1.2 typography assets into firmware/main/fonts/:
+Generates the 7 HomeButton Studio v1.2 typography assets into firmware/main/fonts/:
   - montserrat (bpp 8, 0x20-0x7E, 0xB0, 0x20AC): 14, 16, 18, 24, 28
   - 7segment   (bpp 4, available glyphs in 0x20-0x7E, 0xB0, 0x20AC): 24, 64
 """

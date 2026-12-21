@@ -7,7 +7,7 @@ import type {
   HAEntity,
   LayerConfig,
   PageConfig
-} from "../types/openbutton";
+} from "../types/homebutton";
 
 export function getSlotsForBarCount(barCount: number): string[] {
   const count = Math.max(1, Math.min(3, barCount));

@@ -7,7 +7,7 @@ import type {
   PendingDeviceRecord,
   RuntimeSettingsPublic,
   RuntimeSettingsUpdate
-} from "../types/openbutton";
+} from "../types/homebutton";
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(url, {

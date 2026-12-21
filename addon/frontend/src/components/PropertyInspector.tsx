@@ -23,7 +23,7 @@ import {
   type SelectionTarget,
   type WidgetAlign,
   type WidgetConfig
-} from "../types/openbutton";
+} from "../types/homebutton";
 import {
   resolveBarSlot,
   resolveButtonAction
@@ -142,7 +142,7 @@ const PythonScriptSection: React.FC<{
       <div className="flex flex-col gap-1.5 rounded-lg border border-slate-800 bg-slate-950/70 p-2 text-[10px] leading-relaxed text-slate-400">
         <div>
           <strong className="text-slate-200">How Python scripts work:</strong> Define{" "}
-          <code className="text-sky-300">def render(ctx):</code>. OpenButton Studio runs it
+          <code className="text-sky-300">def render(ctx):</code>. HomeButton Studio runs it
           server-side whenever a Home Assistant entity changes and pushes only the diff to your
           device. Leave blank to keep static values/primitives.
         </div>
@@ -2170,7 +2170,7 @@ export const PropertyInspector: React.FC<PropertyInspectorProps> = ({
           </span>
           <input
             type="text"
-            list="openbutton-ha-services"
+            list="homebutton-ha-services"
             value={action.ha_action?.service ?? ""}
             onChange={(e) =>
               writeAction({
@@ -2184,7 +2184,7 @@ export const PropertyInspector: React.FC<PropertyInspectorProps> = ({
             placeholder="Service (e.g. light.toggle, switch.toggle, scene.turn_on)"
             className="rounded border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-xs text-white"
           />
-          <datalist id="openbutton-ha-services">
+          <datalist id="homebutton-ha-services">
             <option value="light.toggle" />
             <option value="light.turn_on" />
             <option value="light.turn_off" />

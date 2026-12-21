@@ -1047,7 +1047,7 @@ static void create_widget_on_parent(lv_obj_t *parent, bool is_global, const cJSO
         ob_config_get_page_name_locked(s_active_page_idx, page_name, sizeof(page_name));
         lv_obj_t *lbl = lv_label_create(parent);
         apply_text_field_style(lbl, NULL, w, "montserrat", 16, lv_color_white());
-        lv_label_set_text(lbl, page_name[0] ? page_name : "OpenButton");
+        lv_label_set_text(lbl, page_name[0] ? page_name : "HomeButton");
         apply_align(lbl, w);
         tw->root = lbl;
         tw->primary = lbl;
@@ -1705,7 +1705,7 @@ static void render_onboarding_splash_on_core1(void)
     lv_obj_t *title = lv_label_create(col);
     lv_obj_set_style_text_font(title, ob_font_resolve("montserrat", 24), 0);
     lv_obj_set_style_text_color(title, lv_color_hex(0x38BDF8), 0);
-    lv_label_set_text(title, "OpenButton");
+    lv_label_set_text(title, "HomeButton");
 
     if (!s_boot_provisioned) {
         lv_obj_t *msg = lv_label_create(col);
@@ -1713,21 +1713,21 @@ static void render_onboarding_splash_on_core1(void)
         lv_obj_set_style_text_font(msg, ob_font_resolve("montserrat", 16), 0);
         lv_obj_set_style_text_color(msg, lv_color_white(), 0);
         lv_obj_set_style_text_align(msg, LV_TEXT_ALIGN_CENTER, 0);
-        lv_label_set_text(msg, "Welcome to OpenButton,\nprovision via addon");
+        lv_label_set_text(msg, "Welcome to HomeButton,\nprovision via addon");
 
         lv_obj_t *hint = lv_label_create(col);
         lv_obj_set_width(hint, 288);
         lv_obj_set_style_text_font(hint, ob_font_resolve("montserrat", 14), 0);
         lv_obj_set_style_text_color(hint, lv_color_hex(0x94A3B8), 0);
         lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
-        lv_label_set_text(hint, "Open OpenButton Studio ->\nUSB Flash & Provision");
+        lv_label_set_text(hint, "Open HomeButton Studio ->\nUSB Flash & Provision");
     } else {
         lv_obj_t *msg = lv_label_create(col);
         lv_obj_set_width(msg, 288);
         lv_obj_set_style_text_font(msg, ob_font_resolve("montserrat", 14), 0);
         lv_obj_set_style_text_color(msg, lv_color_hex(0xCBD5E1), 0);
         lv_obj_set_style_text_align(msg, LV_TEXT_ALIGN_CENTER, 0);
-        lv_label_set_text(msg, "Register this device in OpenButton Studio:");
+        lv_label_set_text(msg, "Register this device in HomeButton Studio:");
 
         lv_obj_t *mac_lbl = lv_label_create(col);
         lv_obj_set_style_text_font(mac_lbl, ob_font_resolve("montserrat", 18), 0);
@@ -1747,7 +1747,7 @@ static void render_onboarding_splash_on_core1(void)
             0);
         lv_label_set_text(
             s_splash_status_lbl,
-            s_link_connected ? "Studio connected — waiting for config" : "Waiting for OpenButton Studio...");
+            s_link_connected ? "Studio connected — waiting for config" : "Waiting for HomeButton Studio...");
     }
 
     for (uint8_t bar = 1; bar <= s_topology.bar_count && bar <= 3; bar++) {
@@ -2309,7 +2309,7 @@ static void render_info_modal_on_core1(bool show, const char *title_text, const 
         lv_obj_set_style_text_font(title, ob_font_for_size(16), 0);
         lv_obj_set_style_text_color(title, lv_color_hex(0x38BDF8), 0);
         lv_obj_set_width(title, 264);
-        lv_label_set_text(title, "OpenButton Info");
+        lv_label_set_text(title, "HomeButton Info");
 
         lv_obj_t *body = lv_label_create(card);
         lv_obj_set_style_text_font(body, ob_font_for_size(14), 0);
@@ -2324,7 +2324,7 @@ static void render_info_modal_on_core1(bool show, const char *title_text, const 
     }
 
     if (s_info_title_lbl != NULL) {
-        lv_label_set_text(s_info_title_lbl, (title_text && title_text[0]) ? title_text : "OpenButton Info");
+        lv_label_set_text(s_info_title_lbl, (title_text && title_text[0]) ? title_text : "HomeButton Info");
     }
     if (s_info_body_lbl != NULL) {
         lv_label_set_text(s_info_body_lbl, (body_text != NULL) ? body_text : "");
@@ -2409,7 +2409,7 @@ static void ui_core1_task(void *arg)
                         0);
                     lv_label_set_text(
                         s_splash_status_lbl,
-                        s_link_connected ? "Studio connected — waiting for config" : "Waiting for OpenButton Studio...");
+                        s_link_connected ? "Studio connected — waiting for config" : "Waiting for HomeButton Studio...");
                 }
                 for (size_t i = 0; i < MAX_TRACKED_WIDGETS; i++) {
                     if (s_widgets[i].in_use && strcmp(s_widgets[i].type, "status_dot") == 0 &&

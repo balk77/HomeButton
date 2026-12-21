@@ -22,7 +22,7 @@
 #include "sts35.h"
 #include "ws2812.h"
 
-static const char *TAG = "openbutton_main";
+static const char *TAG = "homebutton_main";
 
 #define OB_PIN_CONFIG_BTN    GPIO_NUM_9
 #define OB_PIN_SPI_2026      GPIO_NUM_10
@@ -272,7 +272,7 @@ static void config_button_task(void *arg)
                 int secs_left = (int)((modal_close_ms - now_ms + 999) / 1000);
                 char body[256];
                 build_status_modal_body(body, sizeof(body), secs_left);
-                ob_ui_post_info_modal(true, "OpenButton Status", body);
+                ob_ui_post_info_modal(true, "HomeButton Status", body);
             }
         }
 
@@ -405,7 +405,7 @@ void app_main(void)
     const char *board_rev = "v1";
     size_t psram_free = 0;
 #endif
-    ESP_LOGI(TAG, "OpenButton booting (board=%s, dc_gpio=%d, psram_free=%zu)",
+    ESP_LOGI(TAG, "HomeButton booting (board=%s, dc_gpio=%d, psram_free=%zu)",
              board_rev, s_board_pins.spi_dc, psram_free);
 
     ob_mcp_topology_t topology = {0};

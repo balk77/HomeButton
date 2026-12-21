@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { AlertTriangle, Check, Cpu, Layers, Pencil, Plus, Trash2, X } from "lucide-react";
-import type { BoardVariant, DeviceRecord, PageConfig } from "../types/openbutton";
+import type { BoardVariant, DeviceRecord, PageConfig } from "../types/homebutton";
 import { estimatePageSramUsage } from "../utils/sramBudget";
 
 interface LayerSwitcherProps {

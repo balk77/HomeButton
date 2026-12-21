@@ -12,7 +12,7 @@ import {
   type PageConfig,
   type SelectionTarget,
   type WidgetConfig
-} from "../types/openbutton";
+} from "../types/homebutton";
 import {
   resolveBarSlot,
   resolveBindingPreview,

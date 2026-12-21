@@ -19,7 +19,7 @@ typedef struct {
 } ob_provision_cfg_t;
 
 /**
- * @brief Load saved Wi-Fi and OpenButton Studio credentials from NVS flash.
+ * @brief Load saved Wi-Fi and HomeButton Studio credentials from NVS flash.
  */
 esp_err_t serial_provision_load_nvs(ob_provision_cfg_t *out_cfg);
 

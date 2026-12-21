@@ -1,11 +1,11 @@
 ---
 name: build-firmware
-description: Compile and merge OpenButton ESP32-S3 firmware binaries for both V1 (no PSRAM, GPIO37) and V2 (Octal PSRAM, GPIO7) hardware variants and bundle them into the OpenButton Studio Home Assistant add-on.
+description: Compile and merge HomeButton ESP32-S3 firmware binaries for both V1 (no PSRAM, GPIO37) and V2 (Octal PSRAM, GPIO7) hardware variants and bundle them into the HomeButton Studio Home Assistant add-on.
 ---
 
-# Build OpenButton Firmware Variants (V1 & V2)
+# Build HomeButton Firmware Variants (V1 & V2)
 
-Use this skill whenever the user asks to compile, verify, merge, or package the ESP32-S3 firmware for OpenButton V1 or V2.
+Use this skill whenever the user asks to compile, verify, merge, or package the ESP32-S3 firmware for HomeButton V1 or V2.
 
 ## Prerequisites
 - Ensure ESP-IDF v5.x environment variables are active (`IDF_PATH` set, `idf.py` in `PATH`). If not active in the current shell, source `$HOME/esp/esp-idf/export.sh` (or the local ESP-IDF installation path) first.
@@ -18,13 +18,13 @@ Run separate out-of-tree builds for V2 (Octal PSRAM, SPI `CLK=6/MOSI=5/DC=7`, MC
 ```bash
 cd firmware
 
-# 1. Build OpenButton V2 (Octal PSRAM, SPI CLK=6/MOSI=5/DC=7, MCP I2C=1/2, STS35 I2C=47/48)
+# 1. Build HomeButton V2 (Octal PSRAM, SPI CLK=6/MOSI=5/DC=7, MCP I2C=1/2, STS35 I2C=47/48)
 idf.py -B build_v2 \
   -D SDKCONFIG="build_v2/sdkconfig" \
   -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.v2" \
   set-target esp32s3 build
 
-# 2. Build OpenButton V1 (No PSRAM, SPI CLK=36/MOSI=35/DC=37, MCP I2C=47/48, STS35 I2C=1/2)
+# 2. Build HomeButton V1 (No PSRAM, SPI CLK=36/MOSI=35/DC=37, MCP I2C=47/48, STS35 I2C=1/2)
 idf.py -B build_v1 \
   -D SDKCONFIG="build_v1/sdkconfig" \
   -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.v1" \
@@ -35,8 +35,8 @@ idf.py -B build_v1 \
 Generate merged flashable binaries starting at offset `0x0` for ESP Web Tools and OTA distribution:
 
 ```bash
-idf.py -B build_v2 -D SDKCONFIG="build_v2/sdkconfig" merge-bin -o openbutton-v2.bin
-idf.py -B build_v1 -D SDKCONFIG="build_v1/sdkconfig" merge-bin -o openbutton-v1.bin
+idf.py -B build_v2 -D SDKCONFIG="build_v2/sdkconfig" merge-bin -o homebutton-v2.bin
+idf.py -B build_v1 -D SDKCONFIG="build_v1/sdkconfig" merge-bin -o homebutton-v1.bin
 ```
 
 ## Step 3: Copy Binaries & Update SHA-256 Checksums in Add-on
@@ -44,22 +44,22 @@ Copy both merged binaries and split partition images into `addon/firmware/` and 
 
 ```bash
 mkdir -p ../addon/firmware
-cp build_v2/openbutton-v2.bin ../addon/firmware/
-cp build_v1/openbutton-v1.bin ../addon/firmware/
+cp build_v2/homebutton-v2.bin ../addon/firmware/
+cp build_v1/homebutton-v1.bin ../addon/firmware/
 
 # Copy split partition images (preserves 0x9000 NVS when flashing via Web Serial manifests)
 cp build_v1/bootloader/bootloader.bin ../addon/firmware/v1-bootloader.bin
 cp build_v1/partition_table/partition-table.bin ../addon/firmware/v1-partition-table.bin
 cp build_v1/ota_data_initial.bin ../addon/firmware/v1-ota_data_initial.bin
-cp build_v1/openbutton.bin ../addon/firmware/v1-openbutton.bin
+cp build_v1/homebutton.bin ../addon/firmware/v1-homebutton.bin
 cp build_v2/bootloader/bootloader.bin ../addon/firmware/v2-bootloader.bin
 cp build_v2/partition_table/partition-table.bin ../addon/firmware/v2-partition-table.bin
 cp build_v2/ota_data_initial.bin ../addon/firmware/v2-ota_data_initial.bin
-cp build_v2/openbutton.bin ../addon/firmware/v2-openbutton.bin
+cp build_v2/homebutton.bin ../addon/firmware/v2-homebutton.bin
 
 shasum -a 256 \
-  ../addon/firmware/openbutton-v1.bin \
-  ../addon/firmware/openbutton-v2.bin
+  ../addon/firmware/homebutton-v1.bin \
+  ../addon/firmware/homebutton-v2.bin
 ```
 
 ## Troubleshooting

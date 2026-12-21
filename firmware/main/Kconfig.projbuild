@@ -1,4 +1,4 @@
-menu "OpenButton Hardware Configuration"
+menu "HomeButton Hardware Configuration"
 
     config OB_PIN_DC
         int "SPI Display DC GPIO (37 for V1, 7 for V2)"

@@ -1,4 +1,4 @@
-import type { DeviceRecord, PageConfig } from "../types/openbutton";
+import type { DeviceRecord, PageConfig } from "../types/homebutton";
 import { getSlotsForBarCount, resolveBarSlot } from "./layerResolution";
 
 export const V1_PAGE_SRAM_LIMIT_BYTES = 80 * 1024; // 80 KB per-page V1 budget

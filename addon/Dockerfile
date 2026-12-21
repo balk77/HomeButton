@@ -12,7 +12,7 @@ RUN if [ -f /tmp/src/frontend/package.json ]; then \
     fi
 
 FROM $BUILD_FROM
-WORKDIR /opt/openbutton
+WORKDIR /opt/homebutton
 
 RUN apk add --no-cache python3 py3-pip py3-pillow py3-cffi cairo gdk-pixbuf pango ttf-dejavu
 COPY requirements.txt .
@@ -25,4 +25,4 @@ COPY app/ ./app/
 COPY firmware/ ./firmware/
 COPY --from=frontend-builder /build/dist ./frontend/dist
 COPY rootfs/ /
-RUN chmod a+x /etc/s6-overlay/s6-rc.d/openbutton/run
+RUN chmod a+x /etc/s6-overlay/s6-rc.d/homebutton/run

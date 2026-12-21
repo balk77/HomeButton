@@ -1,25 +1,25 @@
 ---
-title: "OpenButton & OpenButton Studio: Architectural White Paper & System Specification"
-project: "OpenButton"
-addon: "OpenButton Studio"
+title: "HomeButton & HomeButton Studio: Architectural White Paper & System Specification"
+project: "HomeButton"
+addon: "HomeButton Studio"
 version: "1.2.0"
 status: "Verified V2 Hardware Pinout + Typography + Media Player Spec"
 target_hardware:
-  - "OpenButton V1 (ESP32-S3, No PSRAM, SPI CLK=36/MOSI=35/DC=37, MCP I2C=47/48)"
-  - "OpenButton V2 (ESP32-S3, Octal PSRAM, SPI CLK=6/MOSI=5/DC=7, MCP I2C=1/2)"
+  - "HomeButton V1 (ESP32-S3, No PSRAM, SPI CLK=36/MOSI=35/DC=37, MCP I2C=47/48)"
+  - "HomeButton V2 (ESP32-S3, Octal PSRAM, SPI CLK=6/MOSI=5/DC=7, MCP I2C=1/2)"
 target_platform: "Home Assistant OS / Supervised Add-on (Proxmox VM or Standalone Docker)"
 ---
 
-# OpenButton & OpenButton Studio: Architectural White Paper & System Specification
+# HomeButton & HomeButton Studio: Architectural White Paper & System Specification
 
 ## 1. Executive Problem Statement & Design Goals
 
 ESPHome provides rapid initial bring-up for ESP32 hardware, but using it as a rich multi-display UI framework introduces severe operational friction: every layout adjustment, font tweak, icon addition, or graph threshold change requires recompiling C++ firmware and reflashing the microcontroller.
 
-**OpenButton** eliminates compile-and-flash iteration cycles by splitting the system into two decoupled tiers:
+**HomeButton** eliminates compile-and-flash iteration cycles by splitting the system into two decoupled tiers:
 
-1. **Static Hardware-Driver Firmware (ESP32-S3):** Flashed once per board revision (`openbutton-v1.bin` or `openbutton-v2.bin`). It auto-discovers attached bar modules at boot, manages shared SPI/I2C bus arbitration, renders hardware-accelerated LVGL 9 primitives, caches assets in LittleFS flash, and handles local tactile feedback.
-2. **Dynamic UI Orchestrator & Visual Configurator (`OpenButton Studio` Home Assistant Add-on):** Runs inside Home Assistant. It mirrors Home Assistant entity states in RAM, executes sandboxed Python scripts for complex graphs and custom canvas drawings, rasterizes icons and **live media player album art** on demand, bridges native entities via MQTT Discovery, and hosts a browser-based visual editor via Home Assistant Ingress.
+1. **Static Hardware-Driver Firmware (ESP32-S3):** Flashed once per board revision (`homebutton-v1.bin` or `homebutton-v2.bin`). It auto-discovers attached bar modules at boot, manages shared SPI/I2C bus arbitration, renders hardware-accelerated LVGL 9 primitives, caches assets in LittleFS flash, and handles local tactile feedback.
+2. **Dynamic UI Orchestrator & Visual Configurator (`HomeButton Studio` Home Assistant Add-on):** Runs inside Home Assistant. It mirrors Home Assistant entity states in RAM, executes sandboxed Python scripts for complex graphs and custom canvas drawings, rasterizes icons and **live media player album art** on demand, bridges native entities via MQTT Discovery, and hosts a browser-based visual editor via Home Assistant Ingress.
 
 ---
 
@@ -27,7 +27,7 @@ ESPHome provides rapid initial bring-up for ESP32 hardware, but using it as a ri
 
 ### Critical V1 vs. V2 Pin Mapping (Verified from Working V2 Config)
 
-| Subsystem | OpenButton V1 (`sdkconfig.defaults.v1`) | OpenButton V2 (`sdkconfig.defaults.v2`) | Engineering Rationale |
+| Subsystem | HomeButton V1 (`sdkconfig.defaults.v1`) | HomeButton V2 (`sdkconfig.defaults.v2`) | Engineering Rationale |
 | :--- | :--- | :--- | :--- |
 | **PSRAM** | None (`512 KB` internal SRAM only) | **Octal PSRAM (`8 MB`)** | `GPIO35–37` are reserved internally for Octal PSRAM on V2 modules. |
 | **SPI `CLK` / `MOSI` / `DC`** | `CLK=36`, `MOSI=35`, `DC=37` | **`CLK=6`, `MOSI=5`, `DC=7`** | **Critical:** Using `GPIO35/36` on V2 prevents SPI signals from reaching the LCDs. |
@@ -54,14 +54,14 @@ Each MCP23008 uses `Pin 5` (`0x20`) = Main/Left CS, `Pin 1` (`0x02`) = Right CS,
 ```text
 ┌──────────────────┐   MQTT (QoS 1, LWT, Button Events, STS35)   ┌───────────────────────┐
 │                  │ ──────────────────────────────────────────▶ │   Mosquitto Broker    │
-│ OpenButton ESP32 │                                             │  (HA MQTT Discovery)  │
+│ HomeButton ESP32 │                                             │  (HA MQTT Discovery)  │
 │   (V1 or V2)     │ ◀───────── LAN WebSocket (:28098) ────────┐ └───────────┬───────────┘
 │                  │   (ui.config, ui.patch, OBIC icons/cover) │             │
 └──────────────────┘                                           │     Supervisor WS &     │
                                                                │     MQTT Subscription   │
                                                                │             ▼           │
                                                                │ ┌───────────────────────┐
-                                                               └─│ OpenButton Studio     │
+                                                               └─│ HomeButton Studio     │
                                                                  │ (Ingress UI :28099)   │
                                                                  └───────────────────────┘
 ```
@@ -142,10 +142,10 @@ Both `global` and `pages[]` share `main`, `bars`, `buttons`, and `leds`:
 
 ---
 
-## 6. Home Assistant Add-on ("OpenButton Studio")
+## 6. Home Assistant Add-on ("HomeButton Studio")
 
 * **Port `28099`:** Ingress UI & REST API (restricted to `172.30.32.2`, Vite `base: "./"`).
-* **Port `28098`:** Authenticated LAN WebSocket (`/ws` with `ws_token`), HTTP OTA binaries (`/firmware/*.bin`), and mDNS (`_openbutton._tcp.local`).
+* **Port `28098`:** Authenticated LAN WebSocket (`/ws` with `ws_token`), HTTP OTA binaries (`/firmware/*.bin`), and mDNS (`_homebutton._tcp.local`).
 * **Media Cover Pipeline (`app/icons.py`):** Subscribes to `entity_picture` changes for configured `media_player` widgets, downloads the image asynchronously with `httpx`, center-crops/resizes to `cover_size × cover_size` (`120×120` max), converts to byte-swapped `RGB565`, and pushes an `OBIC` frame to any device viewing that page.
 * **Sandboxed Python Runner (`app/runner.py`):** Executes custom widget scripts (`elecgraph`, `battery`, `regen15min`, `pollen`) using `RestrictedPython` (`500 ms` timeout) and emits hash-diffed `ui.patch` frames.
 
@@ -156,11 +156,11 @@ Both `global` and `pages[]` share `main`, `bars`, `buttons`, and `leds`:
 ```bash
 cd firmware
 
-# OpenButton V2 (Octal PSRAM, SPI CLK=6/MOSI=5/DC=7, MCP I2C=1/2)
+# HomeButton V2 (Octal PSRAM, SPI CLK=6/MOSI=5/DC=7, MCP I2C=1/2)
 idf.py -B build_v2 -D SDKCONFIG="build_v2/sdkconfig" -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.v2" set-target esp32s3 build
-idf.py -B build_v2 merge-bin -o openbutton-v2.bin
+idf.py -B build_v2 merge-bin -o homebutton-v2.bin
 
-# OpenButton V1 (No PSRAM, SPI CLK=36/MOSI=35/DC=37, MCP I2C=47/48)
+# HomeButton V1 (No PSRAM, SPI CLK=36/MOSI=35/DC=37, MCP I2C=47/48)
 idf.py -B build_v1 -D SDKCONFIG="build_v1/sdkconfig" -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.v1" set-target esp32s3 build
-idf.py -B build_v1 merge-bin -o openbutton-v1.bin
+idf.py -B build_v1 merge-bin -o homebutton-v1.bin
 ```

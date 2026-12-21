@@ -1,4 +1,4 @@
-"""Canonical v1.2 JSON Schema definitions and typography/media constants for OpenButton Studio."""
+"""Canonical v1.2 JSON Schema definitions and typography/media constants for HomeButton Studio."""
 
 from __future__ import annotations
 
@@ -296,8 +296,8 @@ _LAYER_SCHEMA: dict[str, Any] = {
 
 UI_CONFIG_JSON_SCHEMA: dict[str, Any] = {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://openbutton.local/schemas/ui-config-v1.2.json",
-    "title": "OpenButton ui.config Schema (v1.2)",
+    "$id": "https://homebutton.local/schemas/ui-config-v1.2.json",
+    "title": "HomeButton ui.config Schema (v1.2)",
     "type": "object",
     "properties": {
         "v": {"type": "integer", "const": 1},

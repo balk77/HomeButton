@@ -1,16 +1,16 @@
-# OpenButton & OpenButton Studio — Workspace Rules
+# HomeButton & HomeButton Studio — Workspace Rules
 
-Follow the full system specification in @docs/openbutton_studio_whitepaper.md (v1.2) as the single source of truth for hardware pins, protocols, schemas, and architecture.
+Follow the full system specification in @docs/homebutton_studio_whitepaper.md (v1.2) as the single source of truth for hardware pins, protocols, schemas, and architecture.
 
 ## 1. Non-Negotiable Hardware & Naming Invariants
-- **Project Naming:** Never reference "Button+" or "buttonplus" anywhere in code, comments, MQTT topics, mDNS services, or UI text. Always use `OpenButton`, `openbutton`, and `OpenButton Studio`.
+- **Project Naming:** Never reference "Button+" or "buttonplus" anywhere in code, comments, MQTT topics, mDNS services, or UI text. Always use `HomeButton`, `homebutton`, and `HomeButton Studio`.
 - **No Runtime GPIO37 Probing:** Never probe or toggle `GPIO37` at runtime. Toggling `GPIO37` on an Octal-PSRAM V2 board corrupts the PSRAM bus. Board variants (`V1` vs `V2`) must be selected strictly via compile-time Kconfig profiles (`sdkconfig.defaults.v1` and `sdkconfig.defaults.v2`).
 - **Verified Revision-Specific Pin & Bus Mapping:**
-  - **OpenButton V1 (No PSRAM):**
+  - **HomeButton V1 (No PSRAM):**
     - Shared SPI: `CLK=GPIO36`, `MOSI=GPIO35`, `DC=GPIO37`, Dummy `CS=GPIO38`.
     - MCP23008 I2C (`0x20`–`0x23`, `400 kHz`): `SDA=GPIO47`, `SCL=GPIO48`.
     - STS35 Temp I2C (`0x4A`): `SDA=GPIO1`, `SCL=GPIO2`.
-  - **OpenButton V2 (Octal PSRAM):**
+  - **HomeButton V2 (Octal PSRAM):**
     - Shared SPI: `CLK=GPIO6`, `MOSI=GPIO5`, `DC=GPIO7`, Dummy `CS=GPIO38`.
     - MCP23008 I2C (`0x20`–`0x23`, `400 kHz`): `SDA=GPIO1`, `SCL=GPIO2`.
     - STS35 Temp I2C (`0x4A`): `SDA=GPIO47`, `SCL=GPIO48`.

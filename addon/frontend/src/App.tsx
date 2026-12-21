@@ -27,7 +27,7 @@ import type {
   PendingDeviceRecord,
   RuntimeSettingsPublic,
   SelectionTarget
-} from "./types/openbutton";
+} from "./types/homebutton";
 
 function createStarterDevice(): DeviceRecord {
   return {
@@ -35,7 +35,7 @@ function createStarterDevice(): DeviceRecord {
     name: "Living Room",
     ws_token: "demo_token_32chars_0123456789abcdef",
     board: "v2",
-    firmware_version: "0.1.1",
+    firmware_version: "0.2.0",
     bar_count: 2,
     config_rev: 1,
     global: {
@@ -557,7 +557,7 @@ export const App: React.FC = () => {
   const handleExportDeviceConfig = () => {
     if (!currentDevice) return;
     const payload = {
-      format: "openbutton_device_config",
+      format: "homebutton_device_config",
       schema_version: "1.2",
       exported_at: new Date().toISOString(),
       device: {
@@ -577,12 +577,12 @@ export const App: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `openbutton-${slug}.json`;
+    a.download = `homebutton-${slug}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    setSaveBanner(`Exported ${currentDevice.name} config to openbutton-${slug}.json`);
+    setSaveBanner(`Exported ${currentDevice.name} config to homebutton-${slug}.json`);
   };
 
   const handleImportDeviceConfig = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -676,7 +676,7 @@ export const App: React.FC = () => {
               OB
             </div>
             <div>
-              <h1 className="text-sm font-semibold text-white">OpenButton Studio</h1>
+              <h1 className="text-sm font-semibold text-white">HomeButton Studio</h1>
               <div className="flex items-center gap-2 text-[11px] text-slate-400">
                 <span className="flex items-center gap-1">
                   {supervisorConnected ? (
@@ -880,8 +880,8 @@ export const App: React.FC = () => {
                   <Radio className="h-4 w-4 text-amber-400" />
                   <span className="font-semibold">
                     {p.reason === "token_mismatch"
-                      ? "Re-provisioned OpenButton waiting"
-                      : "Discovered new OpenButton"}
+                      ? "Re-provisioned HomeButton waiting"
+                      : "Discovered new HomeButton"}
                   </span>
                   <span className="font-mono text-[11px] text-amber-100">{p.mac}</span>
                   <span className="text-[11px] text-slate-300">
@@ -896,7 +896,7 @@ export const App: React.FC = () => {
                     onChange={(e) =>
                       setAdoptNames((prev) => ({ ...prev, [p.mac]: e.target.value }))
                     }
-                    placeholder={`OpenButton ${p.mac.slice(-4).toUpperCase()}`}
+                    placeholder={`HomeButton ${p.mac.slice(-4).toUpperCase()}`}
                     className="w-40 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
                   />
                   <button
@@ -1015,7 +1015,7 @@ export const App: React.FC = () => {
           />
         ) : !currentDevice ? (
           <div className="mx-auto max-w-xl rounded-xl border border-slate-800 bg-slate-900/70 p-6 text-center">
-            <h2 className="text-sm font-semibold text-white">No OpenButton devices registered</h2>
+            <h2 className="text-sm font-semibold text-white">No HomeButton devices registered</h2>
             <p className="mt-1 text-xs text-slate-400">
               Flash and provision a device over USB, wait for an online device to appear for one-click
               Adopt, or register a device manually.

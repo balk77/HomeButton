@@ -1,9 +1,9 @@
-name: "OpenButton Studio"
-version: "0.1.1"
-slug: "openbutton_studio"
-description: "Visual UI orchestrator, MQTT Discovery bridge, and LAN WebSocket server for OpenButton hardware"
-url: "https://github.com/balk77/OpenButton"
-image: "ghcr.io/balk77/{arch}-openbutton-studio"
+name: "HomeButton Studio"
+version: "0.2.0"
+slug: "homebutton_studio"
+description: "Visual UI orchestrator, MQTT Discovery bridge, and LAN WebSocket server for HomeButton hardware"
+url: "https://github.com/balk77/HomeButton"
+image: "ghcr.io/balk77/{arch}-homebutton-studio"
 arch:
   - amd64
   - aarch64
@@ -12,7 +12,7 @@ startup: services
 ingress: true
 ingress_port: 28099
 panel_icon: "mdi:gesture-tap-button"
-panel_title: "OpenButton Studio"
+panel_title: "HomeButton Studio"
 hassio_api: true
 homeassistant_api: true
 map:
@@ -22,6 +22,6 @@ services:
 ports:
   28098/tcp: 28098
 ports_description:
-  28098/tcp: "OpenButton LAN WebSocket and OTA firmware server"
+  28098/tcp: "HomeButton LAN WebSocket and OTA firmware server"
 options: {}
 schema: {}

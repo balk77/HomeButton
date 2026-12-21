@@ -117,16 +117,16 @@ def _page_option_to_id_map(device: dict[str, Any]) -> list[tuple[str, str]]:
 
 def build_discovery_topic(mac: str) -> str:
     norm = normalize_mac(mac)
-    return f"homeassistant/device/openbutton_{norm}/config"
+    return f"homeassistant/device/homebutton_{norm}/config"
 
 
 def build_discovery_payload(device: dict[str, Any]) -> dict[str, Any]:
     """Build a retained Home Assistant MQTT Device Discovery payload."""
     norm = normalize_mac(device["mac"])
-    name = device.get("name") or f"OpenButton {norm[-4:].upper()}"
+    name = device.get("name") or f"HomeButton {norm[-4:].upper()}"
     board = str(device.get("board") or "v2").upper()
     fw_version = str(device.get("firmware_version") or "1.0.0")
-    base_topic = f"openbutton/{norm}"
+    base_topic = f"homebutton/{norm}"
 
     cmps: dict[str, dict[str, Any]] = {}
 
@@ -134,7 +134,7 @@ def build_discovery_payload(device: dict[str, Any]) -> dict[str, Any]:
         cmps[f"btn_{slot}"] = {
             "platform": "event",
             "name": f"{slot} Button",
-            "unique_id": f"openbutton_{norm}_{slot}",
+            "unique_id": f"homebutton_{norm}_{slot}",
             "state_topic": f"{base_topic}/btn/{slot}/event",
             "event_types": ["short", "long", "double"],
         }
@@ -142,7 +142,7 @@ def build_discovery_payload(device: dict[str, Any]) -> dict[str, Any]:
     cmps["temp_c"] = {
         "platform": "sensor",
         "name": "Temperature",
-        "unique_id": f"openbutton_{norm}_temp_c",
+        "unique_id": f"homebutton_{norm}_temp_c",
         "device_class": "temperature",
         "unit_of_measurement": "°C",
         "state_class": "measurement",
@@ -152,7 +152,7 @@ def build_discovery_payload(device: dict[str, Any]) -> dict[str, Any]:
     cmps["rssi"] = {
         "platform": "sensor",
         "name": "Wi-Fi RSSI",
-        "unique_id": f"openbutton_{norm}_rssi",
+        "unique_id": f"homebutton_{norm}_rssi",
         "device_class": "signal_strength",
         "unit_of_measurement": "dBm",
         "entity_category": "diagnostic",
@@ -162,7 +162,7 @@ def build_discovery_payload(device: dict[str, Any]) -> dict[str, Any]:
     cmps["uptime_s"] = {
         "platform": "sensor",
         "name": "Uptime",
-        "unique_id": f"openbutton_{norm}_uptime_s",
+        "unique_id": f"homebutton_{norm}_uptime_s",
         "device_class": "duration",
         "unit_of_measurement": "s",
         "entity_category": "diagnostic",
@@ -172,7 +172,7 @@ def build_discovery_payload(device: dict[str, Any]) -> dict[str, Any]:
     cmps["page"] = {
         "platform": "sensor",
         "name": "Active Page",
-        "unique_id": f"openbutton_{norm}_page",
+        "unique_id": f"homebutton_{norm}_page",
         "entity_category": "diagnostic",
         "state_topic": f"{base_topic}/telemetry",
         "value_template": "{{ value_json.page }}",
@@ -180,7 +180,7 @@ def build_discovery_payload(device: dict[str, Any]) -> dict[str, Any]:
     cmps["page_name"] = {
         "platform": "sensor",
         "name": "Active Page Name",
-        "unique_id": f"openbutton_{norm}_page_name",
+        "unique_id": f"homebutton_{norm}_page_name",
         "entity_category": "diagnostic",
         "state_topic": f"{base_topic}/telemetry",
         "value_template": "{{ value_json.page_name | default(value_json.page) }}",
@@ -189,7 +189,7 @@ def build_discovery_payload(device: dict[str, Any]) -> dict[str, Any]:
     cmps["main_backlight"] = {
         "platform": "light",
         "name": "Main Backlight",
-        "unique_id": f"openbutton_{norm}_main_backlight",
+        "unique_id": f"homebutton_{norm}_main_backlight",
         "schema": "json",
         "brightness": True,
         "brightness_scale": 100,
@@ -199,7 +199,7 @@ def build_discovery_payload(device: dict[str, Any]) -> dict[str, Any]:
     cmps["bars_backlight"] = {
         "platform": "light",
         "name": "Mini Displays Backlight",
-        "unique_id": f"openbutton_{norm}_bars_backlight",
+        "unique_id": f"homebutton_{norm}_bars_backlight",
         "schema": "json",
         "brightness": True,
         "brightness_scale": 100,
@@ -215,7 +215,7 @@ def build_discovery_payload(device: dict[str, Any]) -> dict[str, Any]:
         cmps[f"led_{led_idx}"] = {
             "platform": "light",
             "name": f"BAR {bar_num} {side_label} RGB {pos_label}",
-            "unique_id": f"openbutton_{norm}_led_{led_idx}",
+            "unique_id": f"homebutton_{norm}_led_{led_idx}",
             "schema": "json",
             "supported_color_modes": ["rgb"],
             "brightness": True,
@@ -229,7 +229,7 @@ def build_discovery_payload(device: dict[str, Any]) -> dict[str, Any]:
         cmps["page_select"] = {
             "platform": "select",
             "name": "Page",
-            "unique_id": f"openbutton_{norm}_page_select",
+            "unique_id": f"homebutton_{norm}_page_select",
             "options": [opt for opt, _pid in page_pairs],
             "state_topic": f"{base_topic}/telemetry",
             "value_template": "{{ value_json.page_name | default(value_json.page) }}",
@@ -239,15 +239,15 @@ def build_discovery_payload(device: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "dev": {
-            "ids": [f"openbutton_{norm}"],
+            "ids": [f"homebutton_{norm}"],
             "name": name,
-            "mf": "OpenButton",
-            "mdl": f"OpenButton {board}",
+            "mf": "HomeButton",
+            "mdl": f"HomeButton {board}",
             "sw": fw_version,
         },
         "o": {
-            "name": "OpenButton Studio",
-            "sw": "0.1.1",
+            "name": "HomeButton Studio",
+            "sw": "0.2.0",
         },
         "avty": [
             {
@@ -261,7 +261,7 @@ def build_discovery_payload(device: dict[str, Any]) -> dict[str, Any]:
 
 
 def parse_cmd_to_ws_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
-    """Translate an imperative MQTT openbutton/{mac}/cmd JSON into WS message(s)."""
+    """Translate an imperative MQTT homebutton/{mac}/cmd JSON into WS message(s)."""
     messages: list[dict[str, Any]] = []
     if not isinstance(payload, dict):
         return messages
@@ -359,7 +359,7 @@ class MqttDiscoveryBridge:
         """Process an incoming MQTT message from Mosquitto."""
         text = raw_payload.decode("utf-8", errors="replace") if isinstance(raw_payload, bytes) else str(raw_payload)
         parts = topic.split("/")
-        if len(parts) < 3 or parts[0] != "openbutton":
+        if len(parts) < 3 or parts[0] != "homebutton":
             return
 
         try:
@@ -443,10 +443,10 @@ class MqttDiscoveryBridge:
                 ) as client:
                     self._client = client
                     backoff = 1.0
-                    await client.subscribe("openbutton/+/cmd", qos=1)
-                    await client.subscribe("openbutton/+/btn/+/event", qos=1)
-                    await client.subscribe("openbutton/+/telemetry", qos=0)
-                    await client.subscribe("openbutton/+/status", qos=1)
+                    await client.subscribe("homebutton/+/cmd", qos=1)
+                    await client.subscribe("homebutton/+/btn/+/event", qos=1)
+                    await client.subscribe("homebutton/+/telemetry", qos=0)
+                    await client.subscribe("homebutton/+/status", qos=1)
                     await self.publish_all_discoveries()
 
                     async for message in client.messages:

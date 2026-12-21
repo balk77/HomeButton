@@ -1,4 +1,4 @@
-"""Dual-port FastAPI server for OpenButton Studio (:28099 Ingress, :28098 LAN WS/OTA + mDNS)."""
+"""Dual-port FastAPI server for HomeButton Studio (:28099 Ingress, :28098 LAN WS/OTA + mDNS)."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ from .supervisor import SupervisorClient, resolve_mqtt_credentials_from_env
 logger = logging.getLogger(__name__)
 
 INGRESS_ALLOWED_IP = "172.30.32.2"
-MDNS_SERVICE_TYPE = "_openbutton._tcp.local."
+MDNS_SERVICE_TYPE = "_homebutton._tcp.local."
 
 
 def _mask_token(token: Any) -> str:
@@ -107,7 +107,7 @@ def _mqtt_welcome_dict_for_device(
 
 
 class MdnsAdvertiser:
-    """Advertises _openbutton._tcp.local. on LAN port 28098."""
+    """Advertises _homebutton._tcp.local. on LAN port 28098."""
 
     def __init__(self, port: int = 28098) -> None:
         self.port = port
@@ -117,7 +117,7 @@ class MdnsAdvertiser:
     async def start(self) -> None:
         try:
             ip_str = _get_local_ip()
-            hostname = socket.gethostname().split(".")[0] or "openbutton-studio"
+            hostname = socket.gethostname().split(".")[0] or "homebutton-studio"
             self._info = ServiceInfo(
                 type_=MDNS_SERVICE_TYPE,
                 name=f"{hostname}.{MDNS_SERVICE_TYPE}",
@@ -148,7 +148,7 @@ class MdnsAdvertiser:
         self._info = None
 
 
-class OpenButtonRuntime:
+class HomeButtonRuntime:
     """Shared runtime state across :28099 Ingress and :28098 Device WebSocket servers."""
 
     def __init__(
@@ -167,7 +167,7 @@ class OpenButtonRuntime:
         self.connected_devices: dict[str, WebSocket] = {}
         self.pending_devices: dict[str, dict[str, Any]] = {}
         self._recent_btn_events: dict[tuple[str, int], float] = {}
-        raw_debounce = os.environ.get("OPENBUTTON_PATCH_DEBOUNCE_MS", "200")
+        raw_debounce = os.environ.get("HOMEBUTTON_PATCH_DEBOUNCE_MS", "200")
         try:
             self.patch_debounce_s = max(0.0, float(raw_debounce) / 1000.0)
         except ValueError:
@@ -514,7 +514,7 @@ class IngressIPMiddleware(BaseHTTPMiddleware):
 
     def __init__(self, app: Any, allowed_ips: set[str] | None = None) -> None:
         super().__init__(app)
-        env_ips = os.environ.get("OPENBUTTON_INGRESS_ALLOWED_IPS")
+        env_ips = os.environ.get("HOMEBUTTON_INGRESS_ALLOWED_IPS")
         if allowed_ips is not None:
             self.allowed_ips = allowed_ips
         elif env_ips:
@@ -523,7 +523,7 @@ class IngressIPMiddleware(BaseHTTPMiddleware):
             self.allowed_ips = {INGRESS_ALLOWED_IP}
 
     async def dispatch(self, request: Request, call_next: Any) -> Any:
-        if os.environ.get("OPENBUTTON_INGRESS_ALLOW_ALL") == "1":
+        if os.environ.get("HOMEBUTTON_INGRESS_ALLOW_ALL") == "1":
             return await call_next(request)
         client_host = request.client.host if request.client else ""
         if client_host not in self.allowed_ips:
@@ -608,11 +608,11 @@ def _serve_firmware_file(firmware_dir: Path, filename: str) -> FileResponse:
 
 
 def create_ingress_app(
-    runtime: OpenButtonRuntime,
+    runtime: HomeButtonRuntime,
     allowed_ips: set[str] | None = None,
 ) -> FastAPI:
     """Create the :28099 Ingress UI & REST API FastAPI application."""
-    app = FastAPI(title="OpenButton Studio Ingress", version=SCHEMA_VERSION)
+    app = FastAPI(title="HomeButton Studio Ingress", version=SCHEMA_VERSION)
     app.add_middleware(IngressIPMiddleware, allowed_ips=allowed_ips)
 
     @app.get("/api/schema")
@@ -623,7 +623,7 @@ def create_ingress_app(
     async def health() -> dict[str, Any]:
         return {
             "status": "ok",
-            "service": "OpenButton Studio",
+            "service": "HomeButton Studio",
             "supervisor_connected": runtime.supervisor.is_connected,
             "mqtt_connected": runtime.mqtt.is_connected,
             "connected_devices": sorted(runtime.connected_devices.keys()),
@@ -822,7 +822,7 @@ def create_ingress_app(
                 item.pop("ws_token", None)
             devices_map[item["mac"]] = item
         return {
-            "format": "openbutton_studio_backup",
+            "format": "homebutton_studio_backup",
             "schema_version": SCHEMA_VERSION,
             "exported_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "includes_tokens": include_tokens,
@@ -1034,7 +1034,7 @@ def create_ingress_app(
             raise HTTPException(status_code=404, detail="Device not connected on LAN WebSocket")
 
         board = "v1" if device.get("board") == "v1" else "v2"
-        filename = f"{board}-openbutton.bin"
+        filename = f"{board}-homebutton.bin"
         fw_path = (runtime.firmware_dir / filename).resolve()
         if fw_path.parent != runtime.firmware_dir.resolve() or not fw_path.is_file():
             raise HTTPException(status_code=404, detail=f"Bundled OTA image {filename} not found")
@@ -1085,7 +1085,7 @@ def create_ingress_app(
         @app.get("/")
         async def frontend_placeholder() -> dict[str, Any]:
             return {
-                "service": "OpenButton Studio",
+                "service": "HomeButton Studio",
                 "status": "backend_ready",
                 "frontend": "not_built",
                 "message": "React frontend (frontend/dist) is not present yet.",
@@ -1094,9 +1094,9 @@ def create_ingress_app(
     return app
 
 
-def create_device_app(runtime: OpenButtonRuntime) -> FastAPI:
+def create_device_app(runtime: HomeButtonRuntime) -> FastAPI:
     """Create the :28098 LAN Device WebSocket and OTA HTTP application."""
-    app = FastAPI(title="OpenButton Device Gateway", version=SCHEMA_VERSION)
+    app = FastAPI(title="HomeButton Device Gateway", version=SCHEMA_VERSION)
 
     @app.websocket("/ws")
     async def device_ws(websocket: WebSocket) -> None:
@@ -1341,12 +1341,12 @@ def create_device_app(runtime: OpenButtonRuntime) -> FastAPI:
 
 
 async def serve_dual_port(
-    runtime: OpenButtonRuntime | None = None,
+    runtime: HomeButtonRuntime | None = None,
     ingress_port: int = 28099,
     device_port: int = 28098,
 ) -> None:
     """Start Supervisor/MQTT/mDNS background services and both Uvicorn servers."""
-    rt = runtime or OpenButtonRuntime()
+    rt = runtime or HomeButtonRuntime()
     mdns = MdnsAdvertiser(port=device_port)
 
     ingress_app = create_ingress_app(rt)

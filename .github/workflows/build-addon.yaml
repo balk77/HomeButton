@@ -1,4 +1,4 @@
-name: Build & Publish OpenButton Studio Add-on
+name: Build & Publish HomeButton Studio Add-on
 
 on:
   push:
@@ -65,15 +65,15 @@ jobs:
           build-args: |
             BUILD_FROM=${{ matrix.build_from }}
           tags: |
-            ghcr.io/balk77/${{ matrix.arch }}-openbutton-studio:${{ steps.meta.outputs.version }}
-            ghcr.io/balk77/${{ matrix.arch }}-openbutton-studio:latest
+            ghcr.io/balk77/${{ matrix.arch }}-homebutton-studio:${{ steps.meta.outputs.version }}
+            ghcr.io/balk77/${{ matrix.arch }}-homebutton-studio:latest
           labels: |
-            io.hass.name=OpenButton Studio
-            io.hass.description=Visual UI orchestrator, MQTT Discovery bridge, and LAN WebSocket server for OpenButton hardware
+            io.hass.name=HomeButton Studio
+            io.hass.description=Visual UI orchestrator, MQTT Discovery bridge, and LAN WebSocket server for HomeButton hardware
             io.hass.version=${{ steps.meta.outputs.version }}
             io.hass.type=addon
             io.hass.arch=${{ matrix.arch }}
-            org.opencontainers.image.source=https://github.com/balk77/OpenButton
+            org.opencontainers.image.source=https://github.com/balk77/HomeButton
           cache-from: type=gha,scope=addon-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=addon-${{ matrix.arch }}
 
@@ -89,7 +89,7 @@ jobs:
       - name: Generate SHA-256 checksums
         run: |
           cd addon/firmware
-          sha256sum openbutton-v1.bin openbutton-v2.bin v1-openbutton.bin v2-openbutton.bin > SHA256SUMS.txt
+          sha256sum homebutton-v1.bin homebutton-v2.bin v1-homebutton.bin v2-homebutton.bin > SHA256SUMS.txt
 
       - name: Create or update GitHub Release with firmware binaries
         env:
@@ -98,19 +98,19 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" \
-              addon/firmware/openbutton-v1.bin \
-              addon/firmware/openbutton-v2.bin \
-              addon/firmware/v1-openbutton.bin \
-              addon/firmware/v2-openbutton.bin \
+              addon/firmware/homebutton-v1.bin \
+              addon/firmware/homebutton-v2.bin \
+              addon/firmware/v1-homebutton.bin \
+              addon/firmware/v2-homebutton.bin \
               addon/firmware/SHA256SUMS.txt \
               --clobber
           else
             gh release create "$TAG" \
-              addon/firmware/openbutton-v1.bin \
-              addon/firmware/openbutton-v2.bin \
-              addon/firmware/v1-openbutton.bin \
-              addon/firmware/v2-openbutton.bin \
+              addon/firmware/homebutton-v1.bin \
+              addon/firmware/homebutton-v2.bin \
+              addon/firmware/v1-homebutton.bin \
+              addon/firmware/v2-homebutton.bin \
               addon/firmware/SHA256SUMS.txt \
-              --title "OpenButton $TAG" \
+              --title "HomeButton $TAG" \
               --generate-notes
           fi

@@ -1,19 +1,19 @@
-# OpenButton Studio
+# HomeButton Studio
 
-Visual UI orchestrator, MQTT Discovery bridge, USB firmware flasher, and LAN WebSocket/OTA server for **OpenButton** ESP32-S3 smart wall-switch panels.
+Visual UI orchestrator, MQTT Discovery bridge, USB firmware flasher, and LAN WebSocket/OTA server for **HomeButton** ESP32-S3 smart wall-switch panels.
 
 ## Prerequisites
 
 - A running **Mosquitto broker** add-on (auto-detected) or an external MQTT broker configured in Studio **Settings**.
-- Port **`28098/tcp`** reachable from your LAN so OpenButton devices can connect over WebSocket and download OTA firmware updates.
+- Port **`28098/tcp`** reachable from your LAN so HomeButton devices can connect over WebSocket and download OTA firmware updates.
 
 ## Getting Started
 
-1. Start **OpenButton Studio** and open it from the Home Assistant sidebar (**OpenButton Studio**).
+1. Start **HomeButton Studio** and open it from the Home Assistant sidebar (**HomeButton Studio**).
 2. Open the **USB Flash & Provision** tab in a Chromium-based browser (Chrome or Edge, required for Web Serial over HTTPS).
 3. Select your exact hardware revision:
-   - **OpenButton V1** — No PSRAM (`DC=GPIO37`)
-   - **OpenButton V2** — Octal PSRAM (`DC=GPIO7`)
+   - **HomeButton V1** — No PSRAM (`DC=GPIO37`)
+   - **HomeButton V2** — Octal PSRAM (`DC=GPIO7`)
 
    > **Important:** Always match the firmware image to your board revision. Flashing a V1 image onto a V2 board toggles `GPIO37` and interferes with the Octal PSRAM bus.
 4. Click **Flash via USB** (prebuilt V1 and V2 binaries are bundled inside the add-on—no local compilation required).
@@ -22,18 +22,18 @@ Visual UI orchestrator, MQTT Discovery bridge, USB firmware flasher, and LAN Web
 
 ## Flashing Without HTTPS (Fallback for Local HTTP-Only Home Assistant)
 
-Chrome and Edge require HTTPS (`window.isSecureContext`) for the in-app Web Serial flasher. If you access Home Assistant over plain `http://`, flash the prebuilt merged binary from [GitHub Releases](https://github.com/balk77/OpenButton/releases/latest) using either option below:
+Chrome and Edge require HTTPS (`window.isSecureContext`) for the in-app Web Serial flasher. If you access Home Assistant over plain `http://`, flash the prebuilt merged binary from [GitHub Releases](https://github.com/balk77/HomeButton/releases/latest) using either option below:
 
 ### Option A: Browser Flasher via [web.esphome.io](https://web.esphome.io)
 
-1. Download **`openbutton-v2.bin`** (for V2 Octal-PSRAM boards) or **`openbutton-v1.bin`** (for V1 no-PSRAM boards) from the latest [GitHub Release](https://github.com/balk77/OpenButton/releases/latest).
+1. Download **`homebutton-v2.bin`** (for V2 Octal-PSRAM boards) or **`homebutton-v1.bin`** (for V1 no-PSRAM boards) from the latest [GitHub Release](https://github.com/balk77/HomeButton/releases/latest).
 2. Open [https://web.esphome.io](https://web.esphome.io) in Chrome or Edge, click **Connect**, choose **Install**, select your downloaded `.bin` file, and flash to offset **`0x0`**.
 
 ### Option B: 2-Command CLI Flash (`esptool`)
 
 ```bash
 pip install esptool
-esptool.py --chip esp32s3 write_flash 0x0 openbutton-v2.bin   # or openbutton-v1.bin for V1
+esptool.py --chip esp32s3 write_flash 0x0 homebutton-v2.bin   # or homebutton-v1.bin for V1
 ```
 
 After flashing, send your Wi-Fi and Studio credentials as a single JSON line at `115200` baud over USB serial (copy the exact JSON payload with your `ws_token` directly from the **USB Flash & Provision** tab in Studio).

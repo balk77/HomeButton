@@ -1,4 +1,4 @@
-# OpenButton 16 MB Flash Partition Table (ota_0, ota_1, ~9.88 MB LittleFS storage)
+# HomeButton 16 MB Flash Partition Table (ota_0, ota_1, ~9.88 MB LittleFS storage)
 # Name,   Type, SubType,  Offset,   Size,     Flags
 nvs,      data, nvs,      0x9000,   0x6000,
 otadata,  data, ota,      0xf000,   0x2000,

@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.icons import FORMAT_RGB565, unpack_obic
-from app.main import OpenButtonRuntime, create_device_app, create_ingress_app
+from app.main import HomeButtonRuntime, create_device_app, create_ingress_app
 from app.mqtt_discovery import (
     MqttDiscoveryBridge,
     build_discovery_payload,
@@ -24,7 +24,7 @@ from app.supervisor import MqttCredentials, SupervisorClient
 
 
 def test_ingress_ip_restriction_and_missing_frontend_placeholder(tmp_path: Path) -> None:
-    runtime = OpenButtonRuntime(
+    runtime = HomeButtonRuntime(
         data_dir=tmp_path / "data",
         supervisor=SupervisorClient(token="tok"),
         frontend_dist_dir=tmp_path / "missing_dist",
@@ -41,7 +41,7 @@ def test_ingress_ip_restriction_and_missing_frontend_placeholder(tmp_path: Path)
     resp_root = allowed_client.get("/")
     assert resp_root.status_code == 200
     body = resp_root.json()
-    assert body["service"] == "OpenButton Studio"
+    assert body["service"] == "HomeButton Studio"
     assert body["frontend"] == "not_built"
 
 
@@ -52,7 +52,7 @@ def test_device_ws_auth_welcome_obic_and_ui_config(tmp_path: Path, monkeypatch: 
         "fetch_mqtt_credentials",
         AsyncMock(return_value=MqttCredentials("core-mosquitto", 1883, "mqtt_u", "mqtt_p")),
     )
-    runtime = OpenButtonRuntime(
+    runtime = HomeButtonRuntime(
         data_dir=tmp_path / "data",
         supervisor=sup,
         frontend_dist_dir=tmp_path / "missing_dist",
@@ -141,7 +141,7 @@ async def test_mqtt_discovery_and_cmd_dispatch(tmp_path: Path) -> None:
     sup = SupervisorClient(token="tok")
     sup.call_service = AsyncMock(return_value={"success": True})  # type: ignore[method-assign]
 
-    runtime = OpenButtonRuntime(data_dir=tmp_path / "data", supervisor=sup)
+    runtime = HomeButtonRuntime(data_dir=tmp_path / "data", supervisor=sup)
     dev = runtime.store.upsert_device(
         mac="11:22:33:44:55:66",
         name="Hallway",
@@ -165,9 +165,9 @@ async def test_mqtt_discovery_and_cmd_dispatch(tmp_path: Path) -> None:
         bump_rev=False,
     )
 
-    assert build_discovery_topic(dev["mac"]) == "homeassistant/device/openbutton_112233445566/config"
+    assert build_discovery_topic(dev["mac"]) == "homeassistant/device/homebutton_112233445566/config"
     disc = build_discovery_payload(dev)
-    assert disc["dev"]["mf"] == "OpenButton"
+    assert disc["dev"]["mf"] == "HomeButton"
     assert "btn_main_l" in disc["cmps"]
     assert "btn_main_r" in disc["cmps"]
     assert "btn_bar1_l" in disc["cmps"]
@@ -176,9 +176,9 @@ async def test_mqtt_discovery_and_cmd_dispatch(tmp_path: Path) -> None:
     assert disc["cmps"]["page_select"]["options"] == ["Energy"]
     assert disc["cmps"]["page_select"]["value_template"] == "{{ value_json.page_name | default(value_json.page) }}"
     assert disc["cmps"]["main_backlight"]["platform"] == "light"
-    assert disc["cmps"]["main_backlight"]["command_topic"] == "openbutton/112233445566/light/main/set"
+    assert disc["cmps"]["main_backlight"]["command_topic"] == "homebutton/112233445566/light/main/set"
     assert disc["cmps"]["bars_backlight"]["platform"] == "light"
-    assert disc["cmps"]["bars_backlight"]["command_topic"] == "openbutton/112233445566/light/bars/set"
+    assert disc["cmps"]["bars_backlight"]["command_topic"] == "homebutton/112233445566/light/bars/set"
 
     dispatched: list[tuple[str, dict]] = []
 
@@ -188,7 +188,7 @@ async def test_mqtt_discovery_and_cmd_dispatch(tmp_path: Path) -> None:
     bridge = MqttDiscoveryBridge(runtime.store, sup, fake_dispatch)
 
     await bridge.handle_mqtt_message(
-        "openbutton/112233445566/cmd",
+        "homebutton/112233445566/cmd",
         json.dumps({"page": "Energy", "wake": True}),
     )
     assert dispatched == [
@@ -196,7 +196,7 @@ async def test_mqtt_discovery_and_cmd_dispatch(tmp_path: Path) -> None:
     ]
 
     await bridge.handle_mqtt_message(
-        "openbutton/112233445566/btn/bar1_l/event",
+        "homebutton/112233445566/btn/bar1_l/event",
         json.dumps({"event_type": "short", "page": "energy"}),
     )
     sup.call_service.assert_awaited_once_with(
@@ -207,7 +207,7 @@ async def test_mqtt_discovery_and_cmd_dispatch(tmp_path: Path) -> None:
 
 
 def test_compile_ui_config_strips_ha_actions(tmp_path: Path) -> None:
-    runtime = OpenButtonRuntime(data_dir=tmp_path / "data", supervisor=SupervisorClient(token="tok"))
+    runtime = HomeButtonRuntime(data_dir=tmp_path / "data", supervisor=SupervisorClient(token="tok"))
     dev = runtime.store.upsert_device(
         mac="aabbccddeeff",
         pages=[
@@ -310,11 +310,11 @@ async def test_supervisor_ws_state_mirror_and_ota_download(tmp_path: Path) -> No
     # Verify OTA firmware download & path traversal protection on :28098
     fw_dir = tmp_path / "firmware"
     fw_dir.mkdir()
-    (fw_dir / "openbutton-v2.bin").write_bytes(b"\xe9\x00\x01\x02")
-    rt = OpenButtonRuntime(data_dir=tmp_path / "data", supervisor=sup, firmware_dir=fw_dir)
+    (fw_dir / "homebutton-v2.bin").write_bytes(b"\xe9\x00\x01\x02")
+    rt = HomeButtonRuntime(data_dir=tmp_path / "data", supervisor=sup, firmware_dir=fw_dir)
     client = TestClient(create_device_app(rt))
 
-    ok = client.get("/firmware/openbutton-v2.bin")
+    ok = client.get("/firmware/homebutton-v2.bin")
     assert ok.status_code == 200
     assert ok.content == b"\xe9\x00\x01\x02"
     assert client.get("/firmware/missing.bin").status_code == 404
@@ -322,7 +322,7 @@ async def test_supervisor_ws_state_mirror_and_ota_download(tmp_path: Path) -> No
 
     # Verify Ingress (:28099) serves firmware manifest.json for ESP Web Tools
     (fw_dir / "manifest.json").write_text(
-        json.dumps({"name": "OpenButton", "builds": [{"chipFamily": "ESP32-S3", "parts": [{"path": "openbutton-v2.bin", "offset": 0}]}]}),
+        json.dumps({"name": "HomeButton", "builds": [{"chipFamily": "ESP32-S3", "parts": [{"path": "homebutton-v2.bin", "offset": 0}]}]}),
         encoding="utf-8",
     )
     ingress_client = TestClient(create_ingress_app(rt), client=("172.30.32.2", 50000))
@@ -341,7 +341,7 @@ async def test_supervisor_ws_state_mirror_and_ota_download(tmp_path: Path) -> No
 
 
 def test_compile_ui_config_v12_typography_and_media_player(tmp_path: Path) -> None:
-    runtime = OpenButtonRuntime(data_dir=tmp_path / "data", supervisor=SupervisorClient(token="tok"))
+    runtime = HomeButtonRuntime(data_dir=tmp_path / "data", supervisor=SupervisorClient(token="tok"))
     dev = runtime.store.upsert_device(
         mac="aabbccddeeff",
         pages=[
@@ -433,7 +433,7 @@ def test_compile_ui_config_v12_typography_and_media_player(tmp_path: Path) -> No
 async def test_media_player_playback_bar_actions_via_mqtt(tmp_path: Path) -> None:
     sup = SupervisorClient(token="tok")
     sup.call_service = AsyncMock(return_value={"success": True})  # type: ignore[method-assign]
-    runtime = OpenButtonRuntime(data_dir=tmp_path / "data", supervisor=sup)
+    runtime = HomeButtonRuntime(data_dir=tmp_path / "data", supervisor=sup)
     runtime.store.upsert_device(
         mac="11:22:33:44:55:66",
         bar_count=3,
@@ -475,7 +475,7 @@ async def test_media_player_playback_bar_actions_via_mqtt(tmp_path: Path) -> Non
     for slot, expected_service in expected:
         sup.call_service.reset_mock()
         await bridge.handle_mqtt_message(
-            f"openbutton/112233445566/btn/{slot}/event",
+            f"homebutton/112233445566/btn/{slot}/event",
             json.dumps({"event_type": "short", "page": "media"}),
         )
         sup.call_service.assert_awaited_once_with(
@@ -513,7 +513,7 @@ def test_device_ws_streams_media_cover_obic_frame(tmp_path: Path, monkeypatch: p
     png_bytes = buf.getvalue()
 
     transport = httpx.MockTransport(lambda _req: httpx.Response(200, content=png_bytes))
-    runtime = OpenButtonRuntime(data_dir=tmp_path / "data", supervisor=sup)
+    runtime = HomeButtonRuntime(data_dir=tmp_path / "data", supervisor=sup)
     runtime.media_covers.http_client = httpx.AsyncClient(transport=transport)
 
     dev = runtime.store.upsert_device(
@@ -598,7 +598,7 @@ def test_reconnect_with_matching_rev_and_bulk_sync_push_ui_patch(
             {"entity_id": "sensor.power", "state": "1126", "attributes": {}},
         ]
     )
-    runtime = OpenButtonRuntime(data_dir=tmp_path / "data", supervisor=sup)
+    runtime = HomeButtonRuntime(data_dir=tmp_path / "data", supervisor=sup)
     dev = runtime.store.upsert_device(
         mac="AA:BB:CC:DD:EE:02",
         ws_token="sync_secret_token_32_chars_12345",
@@ -669,7 +669,7 @@ def test_ws_btn_event_executes_ha_and_media_actions_with_mqtt_dedup(
     call_mock = AsyncMock(return_value={"success": True})
     monkeypatch.setattr(sup, "call_service", call_mock)
 
-    runtime = OpenButtonRuntime(data_dir=tmp_path / "data", supervisor=sup)
+    runtime = HomeButtonRuntime(data_dir=tmp_path / "data", supervisor=sup)
     dev = runtime.store.upsert_device(
         mac="AA:BB:CC:DD:EE:03",
         ws_token="btn_secret_token_32_chars_123456",
@@ -735,7 +735,7 @@ def test_ws_btn_event_executes_ha_and_media_actions_with_mqtt_dedup(
         # 2. Duplicate delivery over MQTT for same seq=10 must be ignored
         ws.portal.call(
             runtime.mqtt.handle_mqtt_message,
-            "openbutton/aabbccddee03/btn/bar1_l/event",
+            "homebutton/aabbccddee03/btn/bar1_l/event",
             json.dumps({"event_type": "short", "page": "home", "seq": 10, "ws_sent": True}),
         )
 
@@ -753,7 +753,7 @@ def test_ws_btn_event_executes_ha_and_media_actions_with_mqtt_dedup(
         # Wait for all WS messages to finish processing by hitting health via portal / sync
         ws.portal.call(
             runtime.mqtt.handle_mqtt_message,
-            "openbutton/aabbccddee03/btn/bar1_l/event",
+            "homebutton/aabbccddee03/btn/bar1_l/event",
             json.dumps({"event_type": "short", "page": "home", "seq": 16, "ws_sent": False}),
         )
 
@@ -794,7 +794,7 @@ def test_media_player_esp32_key_translation_and_cover_proxy(tmp_path: Path) -> N
         captured_auth.append(req.headers.get("authorization", ""))
         return httpx.Response(200, content=b"FAKEJPEG", headers={"content-type": "image/jpeg"})
 
-    runtime = OpenButtonRuntime(data_dir=tmp_path / "data", supervisor=sup)
+    runtime = HomeButtonRuntime(data_dir=tmp_path / "data", supervisor=sup)
     runtime.media_covers.http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
     dev = runtime.store.upsert_device(

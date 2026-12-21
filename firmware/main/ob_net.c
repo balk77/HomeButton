@@ -350,13 +350,13 @@ static void start_or_update_mqtt(const char *host, int port, const char *user, c
 
     char broker_uri[160];
     snprintf(broker_uri, sizeof(broker_uri), "mqtt://%s:%d", host, port > 0 ? port : 1883);
-    snprintf(s_mqtt_status_topic, sizeof(s_mqtt_status_topic), "openbutton/%s/status", s_mac_str);
-    snprintf(s_light_main_set_topic, sizeof(s_light_main_set_topic), "openbutton/%s/light/main/set", s_mac_str);
-    snprintf(s_light_bars_set_topic, sizeof(s_light_bars_set_topic), "openbutton/%s/light/bars/set", s_mac_str);
-    snprintf(s_light_main_state_topic, sizeof(s_light_main_state_topic), "openbutton/%s/light/main/state", s_mac_str);
-    snprintf(s_light_bars_state_topic, sizeof(s_light_bars_state_topic), "openbutton/%s/light/bars/state", s_mac_str);
-    snprintf(s_led_topic_prefix, sizeof(s_led_topic_prefix), "openbutton/%s/led/", s_mac_str);
-    snprintf(s_led_set_wildcard_topic, sizeof(s_led_set_wildcard_topic), "openbutton/%s/led/+/set", s_mac_str);
+    snprintf(s_mqtt_status_topic, sizeof(s_mqtt_status_topic), "homebutton/%s/status", s_mac_str);
+    snprintf(s_light_main_set_topic, sizeof(s_light_main_set_topic), "homebutton/%s/light/main/set", s_mac_str);
+    snprintf(s_light_bars_set_topic, sizeof(s_light_bars_set_topic), "homebutton/%s/light/bars/set", s_mac_str);
+    snprintf(s_light_main_state_topic, sizeof(s_light_main_state_topic), "homebutton/%s/light/main/state", s_mac_str);
+    snprintf(s_light_bars_state_topic, sizeof(s_light_bars_state_topic), "homebutton/%s/light/bars/state", s_mac_str);
+    snprintf(s_led_topic_prefix, sizeof(s_led_topic_prefix), "homebutton/%s/led/", s_mac_str);
+    snprintf(s_led_set_wildcard_topic, sizeof(s_led_set_wildcard_topic), "homebutton/%s/led/+/set", s_mac_str);
 
     esp_mqtt_client_config_t cfg = {
         .broker.address.uri = broker_uri,
@@ -532,7 +532,7 @@ static void ws_event_handler(void *arg, esp_event_base_t base, int32_t event_id,
 
     switch ((esp_websocket_event_id_t)event_id) {
     case WEBSOCKET_EVENT_CONNECTED:
-        ESP_LOGI(TAG, "Connected to OpenButton Studio WS");
+        ESP_LOGI(TAG, "Connected to HomeButton Studio WS");
         send_device_hello();
         break;
 
@@ -672,7 +672,7 @@ static bool resolve_mdns_ws_url(char *out_url, size_t out_sz)
         return false;
     }
     mdns_result_t *results = NULL;
-    esp_err_t err = mdns_query_ptr("_openbutton", "_tcp", 3000, 4, &results);
+    esp_err_t err = mdns_query_ptr("_homebutton", "_tcp", 3000, 4, &results);
     if (err != ESP_OK || results == NULL) {
         mdns_free();
         return false;
@@ -1032,7 +1032,7 @@ esp_err_t ob_net_publish_button_event(
     if (s_mqtt != NULL && s_mqtt_connected) {
         char topic[96];
         char payload_buf[160];
-        snprintf(topic, sizeof(topic), "openbutton/%s/btn/%s/event", s_mac_str, slot_name);
+        snprintf(topic, sizeof(topic), "homebutton/%s/btn/%s/event", s_mac_str, slot_name);
         snprintf(payload_buf, sizeof(payload_buf),
                  "{\"event_type\":\"%s\",\"page\":\"%s\",\"seq\":%lu,\"ws_sent\":%s}",
                  event_type, page_str, (unsigned long)seq, ws_sent ? "true" : "false");
@@ -1103,7 +1103,7 @@ esp_err_t ob_net_publish_telemetry(float temp_c, const char *active_page_id)
     }
 
     char topic[96];
-    snprintf(topic, sizeof(topic), "openbutton/%s/telemetry", s_mac_str);
+    snprintf(topic, sizeof(topic), "homebutton/%s/telemetry", s_mac_str);
     int msg_id = esp_mqtt_client_publish(s_mqtt, topic, payload, 0, 0, 0);
     free(payload);
     return (msg_id >= 0) ? ESP_OK : ESP_FAIL;

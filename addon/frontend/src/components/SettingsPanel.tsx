@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Download, Eye, EyeOff, RefreshCw, RotateCcw, Save, Server, ShieldCheck, Upload, Wifi, WifiOff } from "lucide-react";
 import { exportStudioBackup, getSettings, importStudioBackup, updateSettings } from "../api/client";
-import type { DeviceRecord, RuntimeSettingsPublic, RuntimeSettingsUpdate } from "../types/openbutton";
+import type { DeviceRecord, RuntimeSettingsPublic, RuntimeSettingsUpdate } from "../types/homebutton";
 
 interface SettingsPanelProps {
   onApplied?: (settings: RuntimeSettingsPublic) => void;
@@ -139,7 +139,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onApplied, onDevic
     try {
       const data = await exportStudioBackup(includeTokens);
       const stamp = new Date().toISOString().slice(0, 10);
-      const filename = `openbutton-studio-backup-${stamp}.json`;
+      const filename = `homebutton-studio-backup-${stamp}.json`;
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -382,7 +382,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onApplied, onDevic
           <div className="mb-3 flex items-center gap-2">
             <Server className="h-4 w-4 text-sky-400" />
             <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-200">
-              MQTT Broker (Studio + Connected OpenButton Devices)
+              MQTT Broker (Studio + Connected HomeButton Devices)
             </h3>
           </div>
 
@@ -521,7 +521,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ onApplied, onDevic
             Configuration Backup &amp; Restore
           </h3>
           <p className="mt-0.5 text-[11px] text-slate-400">
-            Export or restore all OpenButton devices, pages, widgets, bars, and scripts as JSON
+            Export or restore all HomeButton devices, pages, widgets, bars, and scripts as JSON
             (Home Assistant / MQTT credentials are never exported).
           </p>
         </div>

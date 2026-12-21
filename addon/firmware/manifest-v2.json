@@ -1,6 +1,6 @@
 {
-  "name": "OpenButton V2 Firmware (Octal PSRAM, DC=GPIO7)",
-  "version": "0.1.1",
+  "name": "HomeButton V2 Firmware (Octal PSRAM, DC=GPIO7)",
+  "version": "0.2.0",
   "new_install_prompt_erase": false,
   "builds": [
     {
@@ -19,7 +19,7 @@
           "offset": 61440
         },
         {
-          "path": "v2-openbutton.bin",
+          "path": "v2-homebutton.bin",
           "offset": 131072
         }
       ]

@@ -1,4 +1,4 @@
-"""Local dual-port OpenButton Studio runner (:28099 Ingress, :28098 Device WS) with persistent data."""
+"""Local dual-port HomeButton Studio runner (:28099 Ingress, :28098 Device WS) with persistent data."""
 
 from __future__ import annotations
 
@@ -14,18 +14,18 @@ logging.basicConfig(
 )
 logger = logging.getLogger("run_local_server")
 
-os.environ.setdefault("OPENBUTTON_INGRESS_ALLOW_ALL", "1")
+os.environ.setdefault("HOMEBUTTON_INGRESS_ALLOW_ALL", "1")
 repo_addon = Path(__file__).resolve().parent
 if str(repo_addon) not in sys.path:
     sys.path.insert(0, str(repo_addon))
 
-from app.main import OpenButtonRuntime, serve_dual_port  # noqa: E402
+from app.main import HomeButtonRuntime, serve_dual_port  # noqa: E402
 
 
-def build_runtime() -> OpenButtonRuntime:
-    data_dir = Path(os.environ.get("OPENBUTTON_DATA_DIR", str(repo_addon / "data")))
+def build_runtime() -> HomeButtonRuntime:
+    data_dir = Path(os.environ.get("HOMEBUTTON_DATA_DIR", str(repo_addon / "data")))
     data_dir.mkdir(parents=True, exist_ok=True)
-    runtime = OpenButtonRuntime(
+    runtime = HomeButtonRuntime(
         data_dir=data_dir,
         firmware_dir=repo_addon / "firmware",
         frontend_dist_dir=repo_addon / "frontend" / "dist",
@@ -56,7 +56,7 @@ def build_runtime() -> OpenButtonRuntime:
     if not runtime.store.list_devices():
         runtime.store.upsert_device(
             mac="aabbccddeeff",
-            name="OpenButton V1",
+            name="HomeButton V1",
             board="v1",
             bar_count=3,
             bump_rev=False,

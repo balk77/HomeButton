@@ -1,1 +1,1 @@
-"""OpenButton Studio backend package."""
+"""HomeButton Studio backend package."""

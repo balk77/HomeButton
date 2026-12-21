@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Search, X } from "lucide-react";
-import type { HAEntity } from "../types/openbutton";
+import type { HAEntity } from "../types/homebutton";
 
 interface EntityComboboxProps {
   value: string;

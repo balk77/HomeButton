@@ -719,10 +719,10 @@ def resolve_button_action(
 
 
 class DeviceStore:
-    """Thread-safe JSON file persistence for OpenButton devices."""
+    """Thread-safe JSON file persistence for HomeButton devices."""
 
     def __init__(self, data_dir: str | Path | None = None) -> None:
-        explicit_dir = data_dir or os.environ.get("OPENBUTTON_DATA_DIR")
+        explicit_dir = data_dir or os.environ.get("HOMEBUTTON_DATA_DIR")
         if explicit_dir:
             base = Path(explicit_dir)
             self.data_dir = base
@@ -904,7 +904,7 @@ class DeviceStore:
         if existing is None:
             record: dict[str, Any] = {
                 "mac": norm,
-                "name": name or f"OpenButton {norm[-4:].upper()}",
+                "name": name or f"HomeButton {norm[-4:].upper()}",
                 "ws_token": ws_token or generate_ws_token(),
                 "board": board or "v2",
                 "firmware_version": "0.0.0",

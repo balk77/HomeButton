@@ -3,7 +3,7 @@ import { AlertCircle, CheckCircle2, RefreshCw, Send, Usb, Wifi } from "lucide-re
 import { ESPLoader, Transport } from "esptool-js";
 import type { Manifest } from "esp-web-tools/dist/const";
 import { createDevice, getSettings, triggerBundledOta } from "../api/client";
-import type { BoardVariant, DeviceRecord } from "../types/openbutton";
+import type { BoardVariant, DeviceRecord } from "../types/homebutton";
 
 interface ProvisionPanelProps {
   device: DeviceRecord | null;
@@ -378,7 +378,7 @@ export const ProvisionPanel: React.FC<ProvisionPanelProps> = ({
             ws_token: wsToken
           });
           appendLog(
-            `Auto-registered ${registered.name} (${registered.mac}) in OpenButton Studio.`
+            `Auto-registered ${registered.name} (${registered.mac}) in HomeButton Studio.`
           );
           onProvisioned?.(registered);
         } catch (regErr) {
@@ -437,7 +437,7 @@ export const ProvisionPanel: React.FC<ProvisionPanelProps> = ({
                   : "border-slate-700 bg-slate-950/70 text-slate-300"
               }`}
             >
-              <div className="text-xs font-semibold">OpenButton V2</div>
+              <div className="text-xs font-semibold">HomeButton V2</div>
               <div className="font-mono text-[10px] text-slate-400">
                 Octal PSRAM · DC=GPIO7
               </div>
@@ -452,7 +452,7 @@ export const ProvisionPanel: React.FC<ProvisionPanelProps> = ({
                   : "border-slate-700 bg-slate-950/70 text-slate-300"
               }`}
             >
-              <div className="text-xs font-semibold">OpenButton V1</div>
+              <div className="text-xs font-semibold">HomeButton V1</div>
               <div className="font-mono text-[10px] text-slate-400">
                 No PSRAM · DC=GPIO37
               </div>
@@ -542,7 +542,7 @@ export const ProvisionPanel: React.FC<ProvisionPanelProps> = ({
                     Wi-Fi OTA Firmware Update
                   </div>
                   <div className="font-mono text-[10px] text-slate-400">
-                    {device.name} ({device.board.toUpperCase()}) · {device.board}-openbutton.bin ·{" "}
+                    {device.name} ({device.board.toUpperCase()}) · {device.board}-homebutton.bin ·{" "}
                     {isOnline ? "Online" : "Offline"}
                   </div>
                 </div>
