@@ -28,6 +28,11 @@ esp_err_t ob_ui_init(const ob_mcp_topology_t *topology);
 int ob_ui_get_active_page_index(void);
 
 /**
+ * @brief Enqueue an orange "receiving config/sync data" indicator dot on Core 1.
+ */
+esp_err_t ob_ui_post_sync_receiving(void);
+
+/**
  * @brief Enqueue a full config reload (called from Core 0 after ui.config arrives).
  */
 esp_err_t ob_ui_post_reload_config(void);

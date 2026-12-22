@@ -165,6 +165,7 @@ class HomeButtonRuntime:
         self.media_covers = MediaCoverPipeline(self.icons, self.supervisor)
         self.runner = UIRunner(self.supervisor)
         self.connected_devices: dict[str, WebSocket] = {}
+        self.device_cached_icons: dict[str, set[str]] = {}
         self.pending_devices: dict[str, dict[str, Any]] = {}
         self._recent_btn_events: dict[tuple[str, int], float] = {}
         raw_debounce = os.environ.get("HOMEBUTTON_PATCH_DEBOUNCE_MS", "200")
@@ -411,7 +412,7 @@ class HomeButtonRuntime:
         )
 
     async def push_full_sync(self, mac: str, device: dict[str, Any]) -> None:
-        """Push any missing icons, active media cover OBIC frames, and ui.config to a device."""
+        """Push missing icons, changed media covers, and ui.config to a connected device."""
         norm = normalize_mac(mac)
         self.cancel_pending_patches(norm)
         ws = self.connected_devices.get(norm)
@@ -422,20 +423,33 @@ class HomeButtonRuntime:
                 sorted(self.connected_devices.keys()),
             )
             return
-        for asset_id in collect_icon_ids(device):
+        try:
+            await ws.send_text(json.dumps({"v": 1, "type": "ui.sync_start"}))
+        except Exception:
+            logger.warning("Failed sending ui.sync_start to %s", norm)
+            return
+        cached_icons = self.device_cached_icons.setdefault(norm, set())
+        missing_icons = [aid for aid in collect_icon_ids(device) if aid not in cached_icons]
+        for asset_id in missing_icons:
             try:
                 frame = self.icons.ensure_icon(asset_id)
                 await ws.send_bytes(frame)
+                cached_icons.add(asset_id)
             except Exception:
                 logger.exception("Failed sending icon %s to %s", asset_id, norm)
-        await self.push_media_covers_for_device(norm, device, force=True)
+        await self.push_media_covers_for_device(norm, device, force=False)
         resolved = self.runner.evaluate_device_initial(device)
         ui_cfg = compile_ui_config(resolved)
         self.runner.reset_device(norm)
         ui_cfg_text = json.dumps(ui_cfg)
         ui_cfg_bytes = len(ui_cfg_text.encode("utf-8"))
         await ws.send_text(ui_cfg_text)
-        logger.info("push_full_sync sent ui.config to %s (%d bytes)", norm, ui_cfg_bytes)
+        logger.info(
+            "push_full_sync sent ui.config to %s (%d bytes, %d missing icon(s))",
+            norm,
+            ui_cfg_bytes,
+            len(missing_icons),
+        )
 
     async def _flush_device_updates(self, mac: str, entity_ids: set[str]) -> None:
         if mac not in self.connected_devices or not entity_ids:
@@ -782,9 +796,9 @@ def create_ingress_app(
             pages=body.pages,
             bump_rev=True,
         )
-        await runtime.mqtt.publish_device_discovery(updated)
         await runtime.refresh_watched_entities()
         await runtime.push_full_sync(mac, updated)
+        await runtime.mqtt.publish_device_discovery(updated)
         return {"device": updated}
 
     @app.delete("/api/devices/{mac}")
@@ -800,6 +814,7 @@ def create_ingress_app(
         runtime.pending_devices.pop(norm, None)
         runtime.runner.reset_device(norm)
         runtime.media_covers.clear_device(norm)
+        runtime.device_cached_icons.pop(norm, None)
         await runtime.refresh_watched_entities()
         ws = runtime.connected_devices.pop(norm, None)
         if ws is not None:
@@ -973,6 +988,8 @@ def create_ingress_app(
             )
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        for icon_set in runtime.device_cached_icons.values():
+            icon_set.discard(asset_id)
         return {"asset_id": asset_id, "bytes": len(frame), "format": fmt_upper}
 
     @app.post("/api/scripts/preview")
@@ -1209,6 +1226,7 @@ def create_device_app(runtime: HomeButtonRuntime) -> FastAPI:
             sync_required = device_rev != target_rev
 
             cached_icons = set(payload.get("cached_icons") or [])
+            runtime.device_cached_icons[norm_mac] = set(cached_icons)
             needed_icons = collect_icon_ids(device)
             missing_icons = [icon_id for icon_id in needed_icons if icon_id not in cached_icons]
             logger.info(
@@ -1251,6 +1269,7 @@ def create_device_app(runtime: HomeButtonRuntime) -> FastAPI:
             for asset_id in missing_icons:
                 frame = runtime.icons.ensure_icon(asset_id)
                 await websocket.send_bytes(frame)
+                runtime.device_cached_icons.setdefault(norm_mac, set()).add(asset_id)
 
             logger.info("Starting push_media_covers_for_device for %s", norm_mac)
             covers_sent = await runtime.push_media_covers_for_device(norm_mac, device, force=True)
@@ -1331,6 +1350,7 @@ def create_device_app(runtime: HomeButtonRuntime) -> FastAPI:
             if norm_mac is not None and runtime.connected_devices.get(norm_mac) is websocket:
                 runtime.cancel_pending_patches(norm_mac)
                 del runtime.connected_devices[norm_mac]
+                runtime.device_cached_icons.pop(norm_mac, None)
                 runtime.media_covers.clear_device(norm_mac)
 
     @app.get("/firmware/{filename}")

@@ -477,7 +477,14 @@ static void handle_ws_text_frame(const char *text, size_t len)
         return;
     }
 
+    if (strcmp(msg_type, "ui.sync_start") == 0) {
+        ob_ui_post_sync_receiving();
+        cJSON_Delete(root);
+        return;
+    }
+
     if (strcmp(msg_type, "ui.config") == 0) {
+        ob_ui_post_sync_receiving();
         cJSON_Delete(root);
         esp_err_t save_err = ob_storage_save_config_json(text, len);
         if (save_err != ESP_OK) {
@@ -597,6 +604,16 @@ static void ws_event_handler(void *arg, esp_event_base_t base, int32_t event_id,
                     ESP_LOGW(TAG, "Failed allocating %d bytes for WS RX frame", data->payload_len + 1);
                     break;
                 }
+                if (s_ws_rx_op == 0x01 && data->data_ptr != NULL && data->data_len > 0) {
+                    size_t peek_len = ((size_t)data->data_len < 96U) ? (size_t)data->data_len : 96U;
+                    char peek[97];
+                    memcpy(peek, data->data_ptr, peek_len);
+                    peek[peek_len] = '\0';
+                    if (strstr(peek, "\"ui.config\"") != NULL ||
+                        strstr(peek, "\"ui.sync_start\"") != NULL) {
+                        ob_ui_post_sync_receiving();
+                    }
+                }
             }
         }
         if (s_ws_rx_op == 0x02) {
@@ -613,10 +630,16 @@ static void ws_event_handler(void *arg, esp_event_base_t base, int32_t event_id,
                 reset_ws_rx_state();
                 break;
             }
-            if (s_ws_rx_len < OB_OBIC_HDR_LEN) {
-                size_t hdr_rem = OB_OBIC_HDR_LEN - s_ws_rx_len;
+            size_t prev_len = s_ws_rx_len;
+            if (prev_len < OB_OBIC_HDR_LEN) {
+                size_t hdr_rem = OB_OBIC_HDR_LEN - prev_len;
                 size_t hdr_copy = ((size_t)data->data_len < hdr_rem) ? (size_t)data->data_len : hdr_rem;
-                memcpy(s_ws_obic_hdr + s_ws_rx_len, data->data_ptr, hdr_copy);
+                memcpy(s_ws_obic_hdr + prev_len, data->data_ptr, hdr_copy);
+                if (prev_len + hdr_copy == OB_OBIC_HDR_LEN &&
+                    memcmp(s_ws_obic_hdr, "OBIC", 4) == 0 &&
+                    strncmp((const char *)(s_ws_obic_hdr + 4), "media_cover", 11) != 0) {
+                    ob_ui_post_sync_receiving();
+                }
             }
             size_t written = fwrite(data->data_ptr, 1, (size_t)data->data_len, s_ws_obic_fp);
             if (written != (size_t)data->data_len) {

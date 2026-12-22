@@ -20,12 +20,18 @@
 
 static const char *TAG = "ob_ui";
 
-#define UI_QUEUE_LEN        32
-#define MAX_TRACKED_WIDGETS 48
-#define MAX_BARS_DISPLAYS   (3 * 2)
+#define UI_QUEUE_LEN                  32
+#define MAX_TRACKED_WIDGETS           48
+#define MAX_BARS_DISPLAYS             (3 * 2)
+#define MAX_PENDING_INVALID_ICONS     32
+#define CONFIG_PUSH_DOT_SIZE          6
+#define CONFIG_PUSH_DOT_DURATION_MS   3000
+#define CONFIG_PUSH_DOT_RX_TIMEOUT_MS 12000
+#define ICON_BATCH_COALESCE_MS        350
 
 typedef enum {
     UI_MSG_RELOAD_CONFIG = 0,
+    UI_MSG_SYNC_RECEIVING,
     UI_MSG_PATCH,
     UI_MSG_PAGE_SWITCH,
     UI_MSG_LINK_STATUS,
@@ -122,6 +128,11 @@ static lv_obj_t *s_ota_bar_fill = NULL;
 static lv_obj_t *s_info_overlay = NULL;
 static lv_obj_t *s_info_title_lbl = NULL;
 static lv_obj_t *s_info_body_lbl = NULL;
+static lv_obj_t *s_config_push_dot = NULL;
+static int64_t s_config_push_dot_hide_ms = 0;
+static bool s_config_push_dot_is_receiving = false;
+static char s_pending_invalid_icons[MAX_PENDING_INVALID_ICONS][33];
+static size_t s_pending_invalid_count = 0;
 static tracked_widget_t s_widgets[MAX_TRACKED_WIDGETS];
 static volatile int s_active_page_idx = 0;
 static bool s_link_connected = false;
@@ -2332,22 +2343,108 @@ static void render_info_modal_on_core1(bool show, const char *title_text, const 
     lv_refr_now(s_main_disp);
 }
 
+static void hide_config_push_dot_on_core1(void)
+{
+    if (s_config_push_dot != NULL) {
+        if (s_main_disp != NULL) {
+            lv_display_set_default(s_main_disp);
+        }
+        lv_obj_delete(s_config_push_dot);
+        s_config_push_dot = NULL;
+    }
+    s_config_push_dot_hide_ms = 0;
+    s_config_push_dot_is_receiving = false;
+}
+
+static void show_config_push_dot_on_core1(bool done)
+{
+    if (s_main_disp == NULL) {
+        return;
+    }
+    lv_display_set_default(s_main_disp);
+    lv_obj_t *sys = lv_display_get_layer_sys(s_main_disp);
+    if (sys == NULL) {
+        return;
+    }
+    bool was_receiving = (s_config_push_dot != NULL && s_config_push_dot_is_receiving);
+    if (s_config_push_dot == NULL) {
+        lv_obj_t *dot = lv_obj_create(sys);
+        lv_obj_remove_style_all(dot);
+        lv_obj_set_scrollbar_mode(dot, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_set_scrollable(dot, false);
+        lv_obj_set_size(dot, CONFIG_PUSH_DOT_SIZE, CONFIG_PUSH_DOT_SIZE);
+        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+        lv_obj_align(dot, LV_ALIGN_BOTTOM_LEFT,
+                     (OB_MAIN_WIDTH / 4) - (CONFIG_PUSH_DOT_SIZE / 2), -6);
+        s_config_push_dot = dot;
+    }
+    lv_obj_set_style_bg_color(
+        s_config_push_dot,
+        done ? lv_color_hex(0x22C55E) : lv_color_hex(0xF59E0B),
+        0);
+    s_config_push_dot_is_receiving = !done;
+    s_config_push_dot_hide_ms =
+        (esp_timer_get_time() / 1000) + (done ? CONFIG_PUSH_DOT_DURATION_MS : CONFIG_PUSH_DOT_RX_TIMEOUT_MS);
+    if (!done && !was_receiving) {
+        /* Paint orange immediately before incoming LittleFS writes or full UI rebuilds. */
+        lv_refr_now(s_main_disp);
+    }
+}
+
+static void queue_icon_invalidation_on_core1(const char *asset_id)
+{
+    if (asset_id == NULL || asset_id[0] == '\0') {
+        return;
+    }
+    for (size_t i = 0; i < s_pending_invalid_count; i++) {
+        if (strcmp(s_pending_invalid_icons[i], asset_id) == 0) {
+            return;
+        }
+    }
+    if (s_pending_invalid_count < MAX_PENDING_INVALID_ICONS) {
+        snprintf(s_pending_invalid_icons[s_pending_invalid_count],
+                 sizeof(s_pending_invalid_icons[0]), "%s", asset_id);
+        s_pending_invalid_count++;
+    }
+}
+
+static void flush_full_render_on_core1(void)
+{
+    if (s_pending_invalid_count > 0) {
+        detach_all_lv_images_on_core1();
+        for (size_t i = 0; i < s_pending_invalid_count; i++) {
+            ob_storage_invalidate_icon_cache(s_pending_invalid_icons[i]);
+        }
+        s_pending_invalid_count = 0;
+    }
+    render_full_ui_on_core1();
+}
+
 static void ui_core1_task(void *arg)
 {
     (void)arg;
     int64_t last_clock_ms = 0;
+    int64_t deferred_icon_render_ms = 0;
     render_full_ui_on_core1();
 
     while (1) {
+        bool need_full_render = false;
+        bool config_reloaded = false;
         ui_msg_t msg;
         while (xQueueReceive(s_ui_queue, &msg, 0) == pdTRUE) {
             switch (msg.type) {
+            case UI_MSG_SYNC_RECEIVING:
+                show_config_push_dot_on_core1(false);
+                break;
             case UI_MSG_RELOAD_CONFIG:
-                render_full_ui_on_core1();
+                need_full_render = true;
+                config_reloaded = true;
+                deferred_icon_render_ms = 0;
                 break;
             case UI_MSG_ICON_READY: {
                 bool refreshed_cover_in_place = false;
-                if (msg.data.asset_id[0] != '\0') {
+                if (!need_full_render && deferred_icon_render_ms == 0 && msg.data.asset_id[0] != '\0') {
                     for (size_t i = 0; i < MAX_TRACKED_WIDGETS; i++) {
                         if (s_widgets[i].in_use &&
                             strcmp(s_widgets[i].type, "media_player") == 0 &&
@@ -2370,16 +2467,28 @@ static void ui_core1_task(void *arg)
                     }
                 }
                 if (!refreshed_cover_in_place) {
-                    detach_all_lv_images_on_core1();
-                    if (msg.data.asset_id[0] != '\0') {
-                        ob_storage_invalidate_icon_cache(msg.data.asset_id);
+                    if (s_pending_invalid_count >= MAX_PENDING_INVALID_ICONS) {
+                        flush_full_render_on_core1();
+                        deferred_icon_render_ms = 0;
                     }
-                    render_full_ui_on_core1();
+                    queue_icon_invalidation_on_core1(msg.data.asset_id);
+                    if (s_config_push_dot_is_receiving && !need_full_render) {
+                        /* Keep current UI visible while sync icons stream in; rebuild once on ui.config. */
+                        deferred_icon_render_ms = (esp_timer_get_time() / 1000) + ICON_BATCH_COALESCE_MS;
+                    } else {
+                        need_full_render = true;
+                        deferred_icon_render_ms = 0;
+                    }
                 }
                 break;
             }
             case UI_MSG_PATCH:
                 if (msg.data.patch_root != NULL) {
+                    if (need_full_render || deferred_icon_render_ms != 0) {
+                        flush_full_render_on_core1();
+                        need_full_render = false;
+                        deferred_icon_render_ms = 0;
+                    }
                     apply_patch_on_core1(msg.data.patch_root);
                     cJSON_Delete(msg.data.patch_root);
                 }
@@ -2396,7 +2505,8 @@ static void ui_core1_task(void *arg)
                     if (msg.data.page.wake) {
                         display_spi_notify_activity();
                     }
-                    render_full_ui_on_core1();
+                    need_full_render = true;
+                    deferred_icon_render_ms = 0;
                 }
                 break;
             }
@@ -2435,6 +2545,21 @@ static void ui_core1_task(void *arg)
         }
 
         int64_t now_ms = esp_timer_get_time() / 1000;
+        if (!need_full_render && deferred_icon_render_ms != 0 && now_ms >= deferred_icon_render_ms) {
+            need_full_render = true;
+            deferred_icon_render_ms = 0;
+        }
+        if (need_full_render) {
+            flush_full_render_on_core1();
+            deferred_icon_render_ms = 0;
+        }
+        if (config_reloaded && ob_config_get_rev() > 0) {
+            show_config_push_dot_on_core1(true);
+        }
+
+        if (s_config_push_dot != NULL && now_ms >= s_config_push_dot_hide_ms) {
+            hide_config_push_dot_on_core1();
+        }
         if (now_ms - last_clock_ms >= 1000) {
             last_clock_ms = now_ms;
             update_rtc_clocks();
@@ -2588,6 +2713,12 @@ static esp_err_t post_msg(const ui_msg_t *msg)
     }
     ESP_LOGW(TAG, "UI queue full; dropped message type=%d", (int)msg->type);
     return ESP_ERR_TIMEOUT;
+}
+
+esp_err_t ob_ui_post_sync_receiving(void)
+{
+    ui_msg_t m = {.type = UI_MSG_SYNC_RECEIVING};
+    return post_msg(&m);
 }
 
 esp_err_t ob_ui_post_reload_config(void)
