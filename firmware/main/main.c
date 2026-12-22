@@ -43,6 +43,17 @@ typedef struct {
 static ob_board_pins_t s_board_pins;
 static ob_mcp_topology_t s_boot_topology;
 static char s_boot_mac_colon[18] = "00:00:00:00:00:00";
+static TaskHandle_t s_cfg_btn_task = NULL;
+
+static void IRAM_ATTR config_btn_isr(void *arg)
+{
+    (void)arg;
+    BaseType_t woken = pdFALSE;
+    if (s_cfg_btn_task != NULL) {
+        vTaskNotifyGiveFromISR(s_cfg_btn_task, &woken);
+        portYIELD_FROM_ISR(woken);
+    }
+}
 
 static void resolve_board_pins(ob_board_pins_t *out)
 {
@@ -208,6 +219,16 @@ static void build_status_modal_body(char *buf, size_t buf_sz, int secs_left)
 static void config_button_task(void *arg)
 {
     (void)arg;
+    s_cfg_btn_task = xTaskGetCurrentTaskHandle();
+    bool use_isr = false;
+    esp_err_t isr_err = gpio_install_isr_service(0);
+    if (isr_err == ESP_OK || isr_err == ESP_ERR_INVALID_STATE) {
+        if (gpio_set_intr_type(OB_PIN_CONFIG_BTN, GPIO_INTR_NEGEDGE) == ESP_OK &&
+            gpio_isr_handler_add(OB_PIN_CONFIG_BTN, config_btn_isr, NULL) == ESP_OK) {
+            use_isr = true;
+        }
+    }
+
     bool prev_pressed = false;
     int64_t press_start_ms = 0;
     bool modal_open = false;
@@ -276,7 +297,11 @@ static void config_button_task(void *arg)
             }
         }
 
-        vTaskDelay(pdMS_TO_TICKS(100));
+        if (use_isr && !pressed && !prev_pressed && !modal_open && !in_reset_countdown) {
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        } else {
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(100));
+        }
     }
 }
 

@@ -236,9 +236,9 @@ static void serial_listener_task(void *arg)
     while (1) {
         uint8_t ch = 0;
 #if CONFIG_SOC_USB_SERIAL_JTAG_SUPPORTED
-        int n = usb_serial_jtag_read_bytes(&ch, 1, pdMS_TO_TICKS(100));
+        int n = usb_serial_jtag_read_bytes(&ch, 1, portMAX_DELAY);
 #else
-        int n = uart_read_bytes(PROV_UART_NUM, &ch, 1, pdMS_TO_TICKS(100));
+        int n = uart_read_bytes(PROV_UART_NUM, &ch, 1, portMAX_DELAY);
 #endif
         if (n <= 0) {
             continue;

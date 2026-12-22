@@ -2118,7 +2118,10 @@ static void update_rtc_clocks(void)
     for (size_t i = 0; i < MAX_TRACKED_WIDGETS; i++) {
         if (s_widgets[i].in_use && strcmp(s_widgets[i].type, "clock") == 0 && s_widgets[i].primary != NULL) {
             strftime(tbuf, sizeof(tbuf), s_widgets[i].fmt[0] ? s_widgets[i].fmt : "%H:%M", &tm_now);
-            lv_label_set_text(s_widgets[i].primary, tbuf);
+            const char *cur = lv_label_get_text(s_widgets[i].primary);
+            if (cur == NULL || strcmp(cur, tbuf) != 0) {
+                lv_label_set_text(s_widgets[i].primary, tbuf);
+            }
         }
     }
 }

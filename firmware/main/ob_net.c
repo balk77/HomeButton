@@ -444,7 +444,11 @@ static void handle_ws_text_frame(const char *text, size_t len)
     const cJSON *type_j = cJSON_GetObjectItemCaseSensitive(root, "type");
     const char *msg_type = cJSON_IsString(type_j) ? type_j->valuestring : "";
     const cJSON *payload = cJSON_GetObjectItemCaseSensitive(root, "payload");
-    ESP_LOGI(TAG, "Handling WS text frame: type=%s len=%zu", msg_type, len);
+    if (strcmp(msg_type, "ui.patch") == 0) {
+        ESP_LOGD(TAG, "Handling WS text frame: type=%s len=%zu", msg_type, len);
+    } else {
+        ESP_LOGI(TAG, "Handling WS text frame: type=%s len=%zu", msg_type, len);
+    }
 
     if (strcmp(msg_type, "server.welcome") == 0 && cJSON_IsObject(payload)) {
         const cJSON *ts_j = cJSON_GetObjectItemCaseSensitive(payload, "ts");
@@ -568,7 +572,7 @@ static void ws_event_handler(void *arg, esp_event_base_t base, int32_t event_id,
                      data->op_code, data->payload_len, data->data_len);
             break;
         }
-        ESP_LOGI(TAG, "WS data: op_code=0x%02x payload_len=%d data_len=%d payload_offset=%d",
+        ESP_LOGD(TAG, "WS data: op_code=0x%02x payload_len=%d data_len=%d payload_offset=%d",
                  data->op_code, data->payload_len, data->data_len, data->payload_offset);
         if (data->data_len <= 0 || data->payload_len <= 0) {
             break;
