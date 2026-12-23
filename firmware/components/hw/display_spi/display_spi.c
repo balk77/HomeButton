@@ -9,6 +9,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 static const char *TAG = "display_spi";
@@ -46,7 +47,14 @@ static const char *TAG = "display_spi";
 #define BL_CH_MAIN        LEDC_CHANNEL_0
 #define BL_CH_BARS        LEDC_CHANNEL_1
 
-static spi_device_handle_t s_spi_dev = NULL;
+static spi_device_handle_t s_spi_main_dev = NULL;
+static spi_device_handle_t s_spi_bar_dev = NULL;
+static SemaphoreHandle_t s_spi_cs_sem = NULL;
+static bool s_dma_in_flight = false;
+static spi_device_handle_t s_dma_dev = NULL;
+static uint8_t s_dma_slot = 0;
+static uint8_t s_dma_cs_mask = 0;
+static spi_transaction_t s_dma_txn;
 static uint8_t *s_dma_buf = NULL;
 static ob_mcp_topology_t s_topology;
 static int s_spi_clk_gpio = CONFIG_OB_PIN_SPI_CLK;
@@ -154,7 +162,27 @@ static esp_err_t init_backlights(void)
     return ledc_channel_config(&ch_bars);
 }
 
-static esp_err_t spi_send_raw(bool is_data, const void *buf, size_t len, bool use_dma)
+static inline bool slot_is_main(uint8_t slot_idx)
+{
+    return (s_topology.display_slot >= 0 && slot_idx == (uint8_t)s_topology.display_slot);
+}
+
+static inline spi_device_handle_t spi_dev_for_slot(uint8_t slot_idx)
+{
+    return slot_is_main(slot_idx) ? s_spi_main_dev : s_spi_bar_dev;
+}
+
+static esp_err_t set_display_cs(uint8_t slot_idx, uint8_t cs_mask, bool selected)
+{
+    if (!i2c_mcp23008_acquire_bus(pdMS_TO_TICKS(100))) {
+        return ESP_ERR_TIMEOUT;
+    }
+    esp_err_t err = i2c_mcp23008_set_cs_unlocked(slot_idx, cs_mask, selected);
+    i2c_mcp23008_release_bus();
+    return err;
+}
+
+static esp_err_t spi_send_raw(spi_device_handle_t dev, bool is_data, const void *buf, size_t len, bool use_dma)
 {
     if (len == 0) {
         return ESP_OK;
@@ -166,26 +194,26 @@ static esp_err_t spi_send_raw(bool is_data, const void *buf, size_t len, bool us
     txn.tx_buffer = buf;
 
     if (use_dma) {
-        return spi_device_transmit(s_spi_dev, &txn);
+        return spi_device_transmit(dev, &txn);
     }
-    return spi_device_polling_transmit(s_spi_dev, &txn);
+    return spi_device_polling_transmit(dev, &txn);
 }
 
 static esp_err_t send_cmd(uint8_t slot_idx, uint8_t cs_mask, uint8_t cmd, const uint8_t *data, size_t len)
 {
-    if (!i2c_mcp23008_acquire_bus(pdMS_TO_TICKS(100))) {
+    if (s_spi_cs_sem == NULL || xSemaphoreTake(s_spi_cs_sem, pdMS_TO_TICKS(500)) != pdTRUE) {
         return ESP_ERR_TIMEOUT;
     }
-
-    esp_err_t err = i2c_mcp23008_set_cs_unlocked(slot_idx, cs_mask, true);
+    spi_device_handle_t dev = spi_dev_for_slot(slot_idx);
+    esp_err_t err = set_display_cs(slot_idx, cs_mask, true);
     if (err == ESP_OK) {
-        err = spi_send_raw(false, &cmd, 1, false);
+        err = spi_send_raw(dev, false, &cmd, 1, false);
     }
     if (err == ESP_OK && data != NULL && len > 0) {
-        err = spi_send_raw(true, data, len, false);
+        err = spi_send_raw(dev, true, data, len, false);
     }
-    esp_err_t cs_err = i2c_mcp23008_set_cs_unlocked(slot_idx, cs_mask, false);
-    i2c_mcp23008_release_bus();
+    esp_err_t cs_err = set_display_cs(slot_idx, cs_mask, false);
+    xSemaphoreGive(s_spi_cs_sem);
     return (err != ESP_OK) ? err : cs_err;
 }
 
@@ -224,21 +252,9 @@ static uint8_t st7735s_madctl_for_rotation(int rotation_deg)
     return madctl;
 }
 
-static esp_err_t init_ili9341_main(uint8_t slot_idx)
+static esp_err_t config_ili9341_main(uint8_t slot_idx)
 {
     const uint8_t cs = OB_MCP_CS_LEFT_MAIN;
-    esp_err_t err = send_cmd(slot_idx, cs, CMD_SWRESET, NULL, 0);
-    if (err != ESP_OK) {
-        return err;
-    }
-    vTaskDelay(pdMS_TO_TICKS(150));
-
-    err = send_cmd(slot_idx, cs, CMD_SLPOUT, NULL, 0);
-    if (err != ESP_OK) {
-        return err;
-    }
-    vTaskDelay(pdMS_TO_TICKS(120));
-
     const uint8_t madctl = ili9341_madctl_for_rotation(CONFIG_OB_MAIN_ROTATION);
     const uint8_t colmod = 0x55; /* 16-bit RGB565 */
     ESP_ERROR_CHECK_WITHOUT_ABORT(send_cmd(slot_idx, cs, CMD_MADCTL, &madctl, 1));
@@ -252,7 +268,7 @@ static esp_err_t init_ili9341_main(uint8_t slot_idx)
     return send_cmd(slot_idx, cs, CMD_DISPON, NULL, 0);
 }
 
-static esp_err_t init_st7735s_bar(uint8_t slot_idx, ob_btn_side_t side)
+static esp_err_t config_st7735s_bar(uint8_t slot_idx, ob_btn_side_t side)
 {
     typedef struct {
         uint8_t cmd;
@@ -283,18 +299,6 @@ static esp_err_t init_st7735s_bar(uint8_t slot_idx, ob_btn_side_t side)
                              ? CONFIG_OB_BAR_LEFT_ROTATION
                              : CONFIG_OB_BAR_RIGHT_ROTATION;
 
-    esp_err_t err = send_cmd(slot_idx, cs_mask, CMD_SWRESET, NULL, 0);
-    if (err != ESP_OK) {
-        return err;
-    }
-    vTaskDelay(pdMS_TO_TICKS(150));
-
-    err = send_cmd(slot_idx, cs_mask, CMD_SLPOUT, NULL, 0);
-    if (err != ESP_OK) {
-        return err;
-    }
-    vTaskDelay(pdMS_TO_TICKS(120));
-
     for (size_t i = 0; i < sizeof(st7735s_power_gamma_cmds) / sizeof(st7735s_power_gamma_cmds[0]); i++) {
         ESP_ERROR_CHECK_WITHOUT_ABORT(
             send_cmd(slot_idx,
@@ -315,6 +319,53 @@ static esp_err_t init_st7735s_bar(uint8_t slot_idx, ob_btn_side_t side)
 #endif
     ESP_ERROR_CHECK_WITHOUT_ABORT(send_cmd(slot_idx, cs_mask, CMD_NORON, NULL, 0));
     return send_cmd(slot_idx, cs_mask, CMD_DISPON, NULL, 0);
+}
+
+static void init_all_displays_parallel(void)
+{
+    /* Phase 1: Issue SWRESET (0x01) to every display, then wait once (150 ms). */
+    if (s_topology.display_slot >= 0) {
+        ESP_ERROR_CHECK_WITHOUT_ABORT(send_cmd((uint8_t)s_topology.display_slot, OB_MCP_CS_LEFT_MAIN, CMD_SWRESET, NULL, 0));
+    }
+    for (uint8_t b = 0; b < s_topology.bar_count; b++) {
+        uint8_t bslot = s_topology.bar_slots[b];
+        ESP_ERROR_CHECK_WITHOUT_ABORT(send_cmd(bslot, OB_MCP_CS_LEFT_MAIN, CMD_SWRESET, NULL, 0));
+        ESP_ERROR_CHECK_WITHOUT_ABORT(send_cmd(bslot, OB_MCP_CS_RIGHT, CMD_SWRESET, NULL, 0));
+    }
+    vTaskDelay(pdMS_TO_TICKS(150));
+
+    /* Phase 2: Issue SLPOUT (0x11) to every display, then wait once (120 ms). */
+    if (s_topology.display_slot >= 0) {
+        ESP_ERROR_CHECK_WITHOUT_ABORT(send_cmd((uint8_t)s_topology.display_slot, OB_MCP_CS_LEFT_MAIN, CMD_SLPOUT, NULL, 0));
+    }
+    for (uint8_t b = 0; b < s_topology.bar_count; b++) {
+        uint8_t bslot = s_topology.bar_slots[b];
+        ESP_ERROR_CHECK_WITHOUT_ABORT(send_cmd(bslot, OB_MCP_CS_LEFT_MAIN, CMD_SLPOUT, NULL, 0));
+        ESP_ERROR_CHECK_WITHOUT_ABORT(send_cmd(bslot, OB_MCP_CS_RIGHT, CMD_SLPOUT, NULL, 0));
+    }
+    vTaskDelay(pdMS_TO_TICKS(120));
+
+    /* Phase 3: Configure registers & DISPON (0x29) on every display. */
+    if (s_topology.display_slot >= 0) {
+        uint8_t dslot = (uint8_t)s_topology.display_slot;
+        bool invert_main = s_topology.display_v2;
+#if CONFIG_OB_MAIN_INVERT
+        invert_main = true;
+#endif
+        ESP_LOGI(TAG, "Initializing main 320x240 display on slot %u (CLK=%d MOSI=%d DC=%d 40MHz rot=%d display_v2=%d invert=%d)",
+                 dslot, s_spi_clk_gpio, s_spi_mosi_gpio, s_spi_dc_gpio,
+                 CONFIG_OB_MAIN_ROTATION, s_topology.display_v2 ? 1 : 0, invert_main ? 1 : 0);
+        ESP_ERROR_CHECK_WITHOUT_ABORT(config_ili9341_main(dslot));
+    }
+
+    for (uint8_t b = 0; b < s_topology.bar_count; b++) {
+        uint8_t bslot = s_topology.bar_slots[b];
+        ESP_LOGI(TAG, "Initializing ST7735S bar %u (slot %u) displays (26MHz offsets %d,%d rot L=%d R=%d)",
+                 (unsigned)(b + 1U), bslot, CONFIG_OB_BAR_X_OFFSET, CONFIG_OB_BAR_Y_OFFSET,
+                 CONFIG_OB_BAR_LEFT_ROTATION, CONFIG_OB_BAR_RIGHT_ROTATION);
+        ESP_ERROR_CHECK_WITHOUT_ABORT(config_st7735s_bar(bslot, OB_BTN_SIDE_LEFT));
+        ESP_ERROR_CHECK_WITHOUT_ABORT(config_st7735s_bar(bslot, OB_BTN_SIDE_RIGHT));
+    }
 }
 
 esp_err_t display_spi_init(const ob_mcp_topology_t *topology, const ob_brightness_cfg_t *brightness_cfg)
@@ -371,6 +422,14 @@ esp_err_t display_spi_init_pins(
     }
     gpio_set_level(s_spi_dc_gpio, 0);
 
+    if (s_spi_cs_sem == NULL) {
+        s_spi_cs_sem = xSemaphoreCreateBinary();
+        if (s_spi_cs_sem == NULL) {
+            return ESP_ERR_NO_MEM;
+        }
+        xSemaphoreGive(s_spi_cs_sem);
+    }
+
     if (s_dma_buf == NULL) {
         s_dma_buf = heap_caps_malloc(CONFIG_OB_LVGL_BUF_BYTES, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
         if (s_dma_buf == NULL) {
@@ -379,7 +438,7 @@ esp_err_t display_spi_init_pins(
         }
     }
 
-    if (s_spi_dev == NULL) {
+    if (s_spi_main_dev == NULL || s_spi_bar_dev == NULL) {
         spi_bus_config_t bus_cfg = {
             .mosi_io_num = s_spi_mosi_gpio,
             .miso_io_num = -1,
@@ -389,43 +448,39 @@ esp_err_t display_spi_init_pins(
             .max_transfer_sz = CONFIG_OB_LVGL_BUF_BYTES + 64,
         };
         err = spi_bus_initialize(SPI2_HOST, &bus_cfg, SPI_DMA_CH_AUTO);
-        if (err != ESP_OK) {
+        if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
             ESP_LOGE(TAG, "Failed initializing SPI2_HOST: %s", esp_err_to_name(err));
             return err;
         }
 
-        spi_device_interface_config_t dev_cfg = {
-            .clock_speed_hz = 26 * 1000 * 1000,
-            .mode = 0,
-            .spics_io_num = -1, /* Hardware CS is driven via MCP23008 */
-            .queue_size = 4,
-        };
-        err = spi_bus_add_device(SPI2_HOST, &dev_cfg, &s_spi_dev);
-        if (err != ESP_OK) {
-            return err;
+        if (s_spi_main_dev == NULL) {
+            spi_device_interface_config_t main_cfg = {
+                .clock_speed_hz = 40 * 1000 * 1000,
+                .mode = 0,
+                .spics_io_num = -1, /* Hardware CS is driven via MCP23008 */
+                .queue_size = 4,
+            };
+            err = spi_bus_add_device(SPI2_HOST, &main_cfg, &s_spi_main_dev);
+            if (err != ESP_OK) {
+                return err;
+            }
+        }
+
+        if (s_spi_bar_dev == NULL) {
+            spi_device_interface_config_t bar_cfg = {
+                .clock_speed_hz = 26 * 1000 * 1000,
+                .mode = 0,
+                .spics_io_num = -1, /* Hardware CS is driven via MCP23008 */
+                .queue_size = 4,
+            };
+            err = spi_bus_add_device(SPI2_HOST, &bar_cfg, &s_spi_bar_dev);
+            if (err != ESP_OK) {
+                return err;
+            }
         }
     }
 
-    if (s_topology.display_slot >= 0) {
-        uint8_t dslot = (uint8_t)s_topology.display_slot;
-        bool invert_main = s_topology.display_v2;
-#if CONFIG_OB_MAIN_INVERT
-        invert_main = true;
-#endif
-        ESP_LOGI(TAG, "Initializing main 320x240 display on slot %u (CLK=%d MOSI=%d DC=%d rot=%d display_v2=%d invert=%d)",
-                 dslot, s_spi_clk_gpio, s_spi_mosi_gpio, s_spi_dc_gpio,
-                 CONFIG_OB_MAIN_ROTATION, s_topology.display_v2 ? 1 : 0, invert_main ? 1 : 0);
-        ESP_ERROR_CHECK_WITHOUT_ABORT(init_ili9341_main(dslot));
-    }
-
-    for (uint8_t b = 0; b < s_topology.bar_count; b++) {
-        uint8_t bslot = s_topology.bar_slots[b];
-        ESP_LOGI(TAG, "Initializing ST7735S bar %u (slot %u) displays (offsets %d,%d rot L=%d R=%d)",
-                 (unsigned)(b + 1U), bslot, CONFIG_OB_BAR_X_OFFSET, CONFIG_OB_BAR_Y_OFFSET,
-                 CONFIG_OB_BAR_LEFT_ROTATION, CONFIG_OB_BAR_RIGHT_ROTATION);
-        ESP_ERROR_CHECK_WITHOUT_ABORT(init_st7735s_bar(bslot, OB_BTN_SIDE_LEFT));
-        ESP_ERROR_CHECK_WITHOUT_ABORT(init_st7735s_bar(bslot, OB_BTN_SIDE_RIGHT));
-    }
+    init_all_displays_parallel();
 
     err = init_backlights();
     if (err != ESP_OK) {
@@ -443,7 +498,39 @@ uint8_t *display_spi_get_dma_buffer(size_t *out_bytes)
     return s_dma_buf;
 }
 
-esp_err_t display_spi_flush(
+void display_spi_get_dma_buffers(uint8_t **out_buf1, uint8_t **out_buf2, size_t *out_each_bytes)
+{
+#if CONFIG_SPIRAM
+    if (s_dma_buf != NULL && CONFIG_OB_LVGL_BUF_BYTES >= 30720) {
+        size_t half = (CONFIG_OB_LVGL_BUF_BYTES / 2U) & ~((size_t)3U);
+        if (out_buf1 != NULL) *out_buf1 = s_dma_buf;
+        if (out_buf2 != NULL) *out_buf2 = s_dma_buf + half;
+        if (out_each_bytes != NULL) *out_each_bytes = half;
+        return;
+    }
+#endif
+    if (out_buf1 != NULL) *out_buf1 = s_dma_buf;
+    if (out_buf2 != NULL) *out_buf2 = NULL;
+    if (out_each_bytes != NULL) *out_each_bytes = CONFIG_OB_LVGL_BUF_BYTES;
+}
+
+esp_err_t display_spi_flush_wait(void)
+{
+    if (!s_dma_in_flight) {
+        return ESP_OK;
+    }
+    spi_transaction_t *rtrans = NULL;
+    esp_err_t err = spi_device_get_trans_result(s_dma_dev, &rtrans, portMAX_DELAY);
+    esp_err_t cs_err = set_display_cs(s_dma_slot, s_dma_cs_mask, false);
+    s_dma_in_flight = false;
+    s_dma_dev = NULL;
+    if (s_spi_cs_sem != NULL) {
+        xSemaphoreGive(s_spi_cs_sem);
+    }
+    return (err != ESP_OK) ? err : cs_err;
+}
+
+esp_err_t display_spi_flush_async(
     uint8_t slot_idx,
     ob_btn_side_t side,
     uint16_t x1,
@@ -455,8 +542,15 @@ esp_err_t display_spi_flush(
     if (slot_idx >= s_topology.mcp_count || pixels_rgb565 == NULL || x2 < x1 || y2 < y1) {
         return ESP_ERR_INVALID_ARG;
     }
+    if (s_dma_in_flight) {
+        ESP_ERROR_CHECK_WITHOUT_ABORT(display_spi_flush_wait());
+    }
+    if (s_spi_cs_sem == NULL || xSemaphoreTake(s_spi_cs_sem, pdMS_TO_TICKS(500)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
 
-    bool is_main = (s_topology.display_slot >= 0 && slot_idx == (uint8_t)s_topology.display_slot);
+    bool is_main = slot_is_main(slot_idx);
+    spi_device_handle_t dev = is_main ? s_spi_main_dev : s_spi_bar_dev;
     uint16_t x_off = is_main ? 0 : (uint16_t)CONFIG_OB_BAR_X_OFFSET;
     uint16_t y_off = is_main ? 0 : (uint16_t)CONFIG_OB_BAR_Y_OFFSET;
 
@@ -475,30 +569,56 @@ esp_err_t display_spi_flush(
     size_t px_count = (size_t)(x2 - x1 + 1U) * (size_t)(y2 - y1 + 1U);
     size_t byte_len = px_count * sizeof(uint16_t);
 
-    if (!i2c_mcp23008_acquire_bus(pdMS_TO_TICKS(200))) {
-        return ESP_ERR_TIMEOUT;
-    }
-
-    esp_err_t err = i2c_mcp23008_set_cs_unlocked(slot_idx, cs_mask, true);
+    /* Acquire I2C mutex only for CS toggle — release before SPI transfers so button polling isn't blocked. */
+    esp_err_t err = set_display_cs(slot_idx, cs_mask, true);
     if (err == ESP_OK) {
         uint8_t cmd = CMD_CASET;
-        err = spi_send_raw(false, &cmd, 1, false);
-        if (err == ESP_OK) err = spi_send_raw(true, caset, sizeof(caset), false);
+        err = spi_send_raw(dev, false, &cmd, 1, false);
+        if (err == ESP_OK) err = spi_send_raw(dev, true, caset, sizeof(caset), false);
     }
     if (err == ESP_OK) {
         uint8_t cmd = CMD_RASET;
-        err = spi_send_raw(false, &cmd, 1, false);
-        if (err == ESP_OK) err = spi_send_raw(true, raset, sizeof(raset), false);
+        err = spi_send_raw(dev, false, &cmd, 1, false);
+        if (err == ESP_OK) err = spi_send_raw(dev, true, raset, sizeof(raset), false);
     }
     if (err == ESP_OK) {
         uint8_t cmd = CMD_RAMWR;
-        err = spi_send_raw(false, &cmd, 1, false);
-        if (err == ESP_OK) err = spi_send_raw(true, pixels_rgb565, byte_len, true);
+        err = spi_send_raw(dev, false, &cmd, 1, false);
+    }
+    if (err == ESP_OK) {
+        gpio_set_level(s_spi_dc_gpio, 1);
+        memset(&s_dma_txn, 0, sizeof(s_dma_txn));
+        s_dma_txn.length = byte_len * 8U;
+        s_dma_txn.tx_buffer = pixels_rgb565;
+        err = spi_device_queue_trans(dev, &s_dma_txn, portMAX_DELAY);
+        if (err == ESP_OK) {
+            s_dma_in_flight = true;
+            s_dma_dev = dev;
+            s_dma_slot = slot_idx;
+            s_dma_cs_mask = cs_mask;
+            return ESP_OK;
+        }
     }
 
-    esp_err_t cs_err = i2c_mcp23008_set_cs_unlocked(slot_idx, cs_mask, false);
-    i2c_mcp23008_release_bus();
-    return (err != ESP_OK) ? err : cs_err;
+    (void)set_display_cs(slot_idx, cs_mask, false);
+    xSemaphoreGive(s_spi_cs_sem);
+    return err;
+}
+
+esp_err_t display_spi_flush(
+    uint8_t slot_idx,
+    ob_btn_side_t side,
+    uint16_t x1,
+    uint16_t y1,
+    uint16_t x2,
+    uint16_t y2,
+    const uint16_t *pixels_rgb565)
+{
+    esp_err_t err = display_spi_flush_async(slot_idx, side, x1, y1, x2, y2, pixels_rgb565);
+    if (err != ESP_OK) {
+        return err;
+    }
+    return display_spi_flush_wait();
 }
 
 esp_err_t display_spi_fill_screen(uint8_t slot_idx, ob_btn_side_t side, uint16_t rgb565)
@@ -599,7 +719,7 @@ static esp_err_t test_draw_border_1px(
 
 esp_err_t display_spi_run_test_pattern(void)
 {
-    if (s_spi_dev == NULL) {
+    if (s_spi_main_dev == NULL || s_spi_bar_dev == NULL) {
         ESP_LOGE(TAG, "Test pattern failed: SPI display driver not initialized");
         return ESP_ERR_INVALID_STATE;
     }

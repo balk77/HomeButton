@@ -109,6 +109,9 @@ typedef struct {
     lv_color_t icon_color;
     bool has_icon_color;
     const lv_image_dsc_t *icon_dsc;
+    uint8_t layout_mode; /* 0=unset, 1=icon_only, 2=icon_text, 3=text_only */
+    lv_color_t bg_color;
+    bool has_bg_color;
 } bar_ui_t;
 
 static QueueHandle_t s_ui_queue = NULL;
@@ -428,6 +431,29 @@ static void register_ob_fs_and_decoder(void)
     }
 }
 
+static inline bool ob_color_eq(lv_color_t a, lv_color_t b)
+{
+    return a.red == b.red && a.green == b.green && a.blue == b.blue;
+}
+
+static void set_label_text_if_changed(lv_obj_t *lbl, const char *text)
+{
+    if (lbl == NULL) {
+        return;
+    }
+    const char *next = (text != NULL) ? text : "";
+    const char *cur = lv_label_get_text(lbl);
+    if (cur == NULL || strcmp(cur, next) != 0) {
+        lv_label_set_text(lbl, next);
+    }
+}
+
+static void common_flush_wait_cb(lv_display_t *disp)
+{
+    (void)disp;
+    display_spi_flush_wait();
+}
+
 static void common_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
     s_flush_count++;
@@ -439,6 +465,22 @@ static void common_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *
     uint32_t w = (uint32_t)(area->x2 - area->x1 + 1);
     uint32_t h = (uint32_t)(area->y2 - area->y1 + 1);
     lv_draw_sw_rgb565_swap(px_map, w * h);
+
+    if (lv_display_is_double_buffered(disp) && !lv_display_flush_is_last(disp)) {
+        esp_err_t err = display_spi_flush_async(
+            tag->slot_idx,
+            tag->side,
+            (uint16_t)area->x1,
+            (uint16_t)area->y1,
+            (uint16_t)area->x2,
+            (uint16_t)area->y2,
+            (const uint16_t *)px_map
+        );
+        if (err != ESP_OK) {
+            lv_display_flush_ready(disp);
+        }
+        return;
+    }
 
     display_spi_flush(
         tag->slot_idx,
@@ -1560,18 +1602,31 @@ static void render_bar_slot(uint8_t bar_ui_idx, const cJSON *slot_cfg, bool is_p
     bar_ui_t *ui = &s_bar_ui[bar_ui_idx];
 
     if (slot_cfg == NULL) {
-        lv_obj_set_style_bg_color(ui->screen, lv_color_black(), 0);
-        lv_image_set_src(ui->icon, NULL);
-        ui->icon_dsc = NULL;
+        lv_color_t blk = lv_color_black();
+        if (!ui->has_bg_color || !ob_color_eq(ui->bg_color, blk)) {
+            lv_obj_set_style_bg_color(ui->screen, blk, 0);
+            ui->bg_color = blk;
+            ui->has_bg_color = true;
+        }
+        if (ui->icon_dsc != NULL) {
+            lv_image_set_src(ui->icon, NULL);
+            ui->icon_dsc = NULL;
+        }
         ui->has_icon_color = false;
+        ui->layout_mode = 0;
         lv_obj_set_hidden(ui->icon, true);
-        lv_label_set_text(ui->label, "");
-        lv_label_set_text(ui->sub, "");
+        set_label_text_if_changed(ui->label, "");
+        set_label_text_if_changed(ui->sub, "");
         return;
     }
 
     if (!is_patch || cJSON_HasObjectItem(slot_cfg, "bg")) {
-        lv_obj_set_style_bg_color(ui->screen, json_color(slot_cfg, "bg", lv_color_black()), 0);
+        lv_color_t bg = json_color(slot_cfg, "bg", lv_color_black());
+        if (!is_patch || !ui->has_bg_color || !ob_color_eq(ui->bg_color, bg)) {
+            lv_obj_set_style_bg_color(ui->screen, bg, 0);
+            ui->bg_color = bg;
+            ui->has_bg_color = true;
+        }
     }
 
     if (!is_patch || cJSON_HasObjectItem(slot_cfg, "sub") || cJSON_HasObjectItem(slot_cfg, "sub_font") ||
@@ -1589,7 +1644,7 @@ static void render_bar_slot(uint8_t bar_ui_idx, const cJSON *slot_cfg, bool is_p
             lv_obj_set_style_text_color(ui->sub, sc, 0);
         }
         if (!is_patch || sub_j != NULL) {
-            lv_label_set_text(ui->sub, sub_txt);
+            set_label_text_if_changed(ui->sub, sub_txt);
         }
     }
 
@@ -1611,67 +1666,96 @@ static void render_bar_slot(uint8_t bar_ui_idx, const cJSON *slot_cfg, bool is_p
             lv_obj_set_style_text_color(ui->label, lc, 0);
         }
         if (!is_patch || lbl_j != NULL) {
-            lv_label_set_text(ui->label, lbl_txt);
+            set_label_text_if_changed(ui->label, lbl_txt);
         }
     }
 
+    bool icon_color_changed = false;
     if (cJSON_HasObjectItem(slot_cfg, "icon_color")) {
-        ui->icon_color = json_color(slot_cfg, "icon_color", lv_color_white());
+        lv_color_t next_ic = json_color(slot_cfg, "icon_color", lv_color_white());
+        if (!ui->has_icon_color || !ob_color_eq(ui->icon_color, next_ic)) {
+            icon_color_changed = true;
+        }
+        ui->icon_color = next_ic;
         ui->has_icon_color = true;
     } else if (!is_patch) {
+        if (ui->has_icon_color) {
+            icon_color_changed = true;
+        }
         ui->has_icon_color = false;
     }
 
-    const lv_image_dsc_t *dsc = ui->icon_dsc;
+    const lv_image_dsc_t *prev_dsc = ui->icon_dsc;
+    const lv_image_dsc_t *dsc = prev_dsc;
     if (!is_patch || cJSON_HasObjectItem(slot_cfg, "icon")) {
         const cJSON *ic_j = cJSON_GetObjectItemCaseSensitive(slot_cfg, "icon");
         dsc = cJSON_IsString(ic_j) ? ob_storage_get_icon(ic_j->valuestring) : NULL;
         ui->icon_dsc = dsc;
     }
+    bool dsc_changed = (!is_patch || dsc != prev_dsc);
 
     const char *cur_sub = lv_label_get_text(ui->sub);
     const char *cur_lbl = lv_label_get_text(ui->label);
     bool has_text = ((cur_sub != NULL && cur_sub[0] != '\0') || (cur_lbl != NULL && cur_lbl[0] != '\0'));
+    uint8_t next_layout = (dsc != NULL) ? (has_text ? 2U : 1U) : 3U;
+    bool layout_changed = (!is_patch || next_layout != ui->layout_mode);
 
-    if (dsc != NULL && !has_text) {
-        lv_color_t ic_col = ui->has_icon_color ? ui->icon_color : lv_color_white();
-        lv_image_set_src(ui->icon, dsc);
-        apply_image_recolor_for_dsc(ui->icon, dsc, ic_col);
-        lv_obj_set_hidden(ui->icon, false);
-        lv_obj_set_hidden(ui->txt_col, true);
-        lv_obj_set_flex_align(ui->screen, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_hor(ui->screen, 0, 0);
-        lv_obj_set_style_pad_column(ui->screen, 0, 0);
-    } else if (dsc != NULL) {
-        lv_color_t ic_col = ui->has_icon_color ? ui->icon_color : lv_color_hex(0xFFC800);
-        lv_image_set_src(ui->icon, dsc);
-        apply_image_recolor_for_dsc(ui->icon, dsc, ic_col);
-        lv_obj_set_hidden(ui->icon, false);
-        lv_obj_set_hidden(ui->txt_col, false);
-        lv_obj_set_flex_align(ui->screen, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_hor(ui->screen, 8, 0);
-        lv_obj_set_style_pad_column(ui->screen, 8, 0);
-        lv_obj_set_size(ui->txt_col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-        lv_obj_set_style_pad_top(ui->txt_col, 0, 0);
-        lv_obj_set_style_pad_bottom(ui->txt_col, 0, 0);
-        lv_obj_set_flex_align(ui->txt_col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-        lv_obj_set_style_text_align(ui->sub, LV_TEXT_ALIGN_LEFT, 0);
-        lv_obj_set_style_text_align(ui->label, LV_TEXT_ALIGN_LEFT, 0);
+    if (next_layout == 1U) {
+        if (dsc_changed) {
+            lv_image_set_src(ui->icon, dsc);
+        }
+        if (dsc_changed || icon_color_changed || layout_changed) {
+            lv_color_t ic_col = ui->has_icon_color ? ui->icon_color : lv_color_white();
+            apply_image_recolor_for_dsc(ui->icon, dsc, ic_col);
+        }
+        if (layout_changed) {
+            lv_obj_set_hidden(ui->icon, false);
+            lv_obj_set_hidden(ui->txt_col, true);
+            lv_obj_set_flex_align(ui->screen, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_hor(ui->screen, 0, 0);
+            lv_obj_set_style_pad_column(ui->screen, 0, 0);
+        }
+    } else if (next_layout == 2U) {
+        if (dsc_changed) {
+            lv_image_set_src(ui->icon, dsc);
+        }
+        if (dsc_changed || icon_color_changed || layout_changed) {
+            lv_color_t ic_col = ui->has_icon_color ? ui->icon_color : lv_color_hex(0xFFC800);
+            apply_image_recolor_for_dsc(ui->icon, dsc, ic_col);
+        }
+        if (layout_changed) {
+            lv_obj_set_hidden(ui->icon, false);
+            lv_obj_set_hidden(ui->txt_col, false);
+            lv_obj_set_flex_align(ui->screen, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_hor(ui->screen, 8, 0);
+            lv_obj_set_style_pad_column(ui->screen, 8, 0);
+            lv_obj_set_size(ui->txt_col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+            lv_obj_set_style_pad_top(ui->txt_col, 0, 0);
+            lv_obj_set_style_pad_bottom(ui->txt_col, 0, 0);
+            lv_obj_set_flex_align(ui->txt_col, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+            lv_obj_set_style_text_align(ui->sub, LV_TEXT_ALIGN_LEFT, 0);
+            lv_obj_set_style_text_align(ui->label, LV_TEXT_ALIGN_LEFT, 0);
+        }
     } else {
-        lv_image_set_src(ui->icon, NULL);
-        ui->icon_dsc = NULL;
-        lv_obj_set_hidden(ui->icon, true);
-        lv_obj_set_hidden(ui->txt_col, false);
-        lv_obj_set_flex_align(ui->screen, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_hor(ui->screen, 0, 0);
-        lv_obj_set_style_pad_column(ui->screen, 0, 0);
-        lv_obj_set_size(ui->txt_col, OB_BAR_WIDTH - 8, OB_BAR_HEIGHT);
-        lv_obj_set_style_pad_top(ui->txt_col, 0, 0);
-        lv_obj_set_style_pad_bottom(ui->txt_col, 10, 0);
-        lv_obj_set_flex_align(ui->txt_col, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_text_align(ui->sub, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_style_text_align(ui->label, LV_TEXT_ALIGN_CENTER, 0);
+        if (dsc_changed) {
+            lv_image_set_src(ui->icon, NULL);
+            ui->icon_dsc = NULL;
+        }
+        if (layout_changed) {
+            lv_obj_set_hidden(ui->icon, true);
+            lv_obj_set_hidden(ui->txt_col, false);
+            lv_obj_set_flex_align(ui->screen, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_pad_hor(ui->screen, 0, 0);
+            lv_obj_set_style_pad_column(ui->screen, 0, 0);
+            lv_obj_set_size(ui->txt_col, OB_BAR_WIDTH - 8, OB_BAR_HEIGHT);
+            lv_obj_set_style_pad_top(ui->txt_col, 0, 0);
+            lv_obj_set_style_pad_bottom(ui->txt_col, 10, 0);
+            lv_obj_set_flex_align(ui->txt_col, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+            lv_obj_set_style_text_align(ui->sub, LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_set_style_text_align(ui->label, LV_TEXT_ALIGN_CENTER, 0);
+        }
     }
+    ui->layout_mode = next_layout;
 }
 
 static void detach_all_lv_images_on_core1(void)
@@ -1894,19 +1978,19 @@ static void apply_patch_on_core1(const cJSON *patch_root)
                     const cJSON *vs = NULL;
                     const char *vt = extract_text_field(v, &vs);
                     if (vs != NULL) apply_text_field_style_patch(tw->primary, vs, "montserrat", 28, lv_color_white());
-                    lv_label_set_text(tw->primary, vt);
+                    set_label_text_if_changed(tw->primary, vt);
                 }
                 if (l != NULL && tw->secondary != NULL) {
                     const cJSON *ls = NULL;
                     const char *lt = extract_text_field(l, &ls);
                     if (ls != NULL) apply_text_field_style_patch(tw->secondary, ls, "montserrat", 16, lv_color_hex(0xFFC800));
-                    lv_label_set_text(tw->secondary, lt);
+                    set_label_text_if_changed(tw->secondary, lt);
                 }
                 if (u != NULL && tw->tertiary != NULL) {
                     const cJSON *us = NULL;
                     const char *ut = extract_text_field(u, &us);
                     if (us != NULL) apply_text_field_style_patch(tw->tertiary, us, "montserrat", 16, lv_color_hex(0xA6A6A6));
-                    lv_label_set_text(tw->tertiary, ut);
+                    set_label_text_if_changed(tw->tertiary, ut);
                     lv_obj_set_hidden(tw->tertiary, ut[0] == '\0');
                 }
                 if (strcmp(tw->type, "icon_stat") == 0 && tw->icon != NULL) {
@@ -1990,7 +2074,7 @@ static void apply_patch_on_core1(const cJSON *patch_root)
                         apply_text_field_style_patch(tw->primary, ts, "montserrat", 18, lv_color_white());
                         lv_obj_set_height(tw->primary, lv_font_get_line_height(lv_obj_get_style_text_font(tw->primary, 0)));
                     }
-                    lv_label_set_text(tw->primary, tt);
+                    set_label_text_if_changed(tw->primary, tt);
                 }
                 const cJSON *ar_j = cJSON_GetObjectItemCaseSensitive(entry, "artist");
                 if (ar_j == NULL) {
@@ -2003,7 +2087,7 @@ static void apply_patch_on_core1(const cJSON *patch_root)
                         apply_text_field_style_patch(tw->secondary, ars, "montserrat", 18, lv_color_white());
                         lv_obj_set_height(tw->secondary, lv_font_get_line_height(lv_obj_get_style_text_font(tw->secondary, 0)));
                     }
-                    lv_label_set_text(tw->secondary, art);
+                    set_label_text_if_changed(tw->secondary, art);
                     lv_obj_t *ar_parent = lv_obj_get_parent(tw->secondary);
                     lv_obj_set_hidden(ar_parent != NULL ? ar_parent : tw->secondary, art[0] == '\0');
                 }
@@ -2018,7 +2102,7 @@ static void apply_patch_on_core1(const cJSON *patch_root)
                         apply_text_field_style_patch(tw->tertiary, als, "montserrat", 18, lv_color_white());
                         lv_obj_set_height(tw->tertiary, lv_font_get_line_height(lv_obj_get_style_text_font(tw->tertiary, 0)));
                     }
-                    lv_label_set_text(tw->tertiary, alt);
+                    set_label_text_if_changed(tw->tertiary, alt);
                     lv_obj_t *al_parent = lv_obj_get_parent(tw->tertiary);
                     lv_obj_set_hidden(al_parent != NULL ? al_parent : tw->tertiary, alt[0] == '\0');
                 }
@@ -2049,7 +2133,7 @@ static void apply_patch_on_core1(const cJSON *patch_root)
                     } else {
                         apply_text_field_style_patch(tw->primary, entry, "montserrat", 16, lv_color_white());
                     }
-                    lv_label_set_text(tw->primary, tt);
+                    set_label_text_if_changed(tw->primary, tt);
                 } else if (tw->primary != NULL) {
                     apply_text_field_style_patch(tw->primary, entry, "montserrat", 16, lv_color_white());
                 }
@@ -2057,13 +2141,18 @@ static void apply_patch_on_core1(const cJSON *patch_root)
                 const cJSON *v = cJSON_GetObjectItemCaseSensitive(entry, "value");
                 if (tw->root != NULL && tw->primary != NULL) {
                     if (cJSON_IsString(v) && v->valuestring != NULL) {
-                        lv_arc_set_value(tw->root, atoi(v->valuestring));
-                        lv_label_set_text(tw->primary, v->valuestring);
+                        int32_t next_val = atoi(v->valuestring);
+                        if (lv_arc_get_value(tw->root) != next_val) {
+                            lv_arc_set_value(tw->root, next_val);
+                        }
+                        set_label_text_if_changed(tw->primary, v->valuestring);
                     } else if (cJSON_IsNumber(v)) {
                         char vbuf[24];
                         snprintf(vbuf, sizeof(vbuf), "%g", v->valuedouble);
-                        lv_arc_set_value(tw->root, v->valueint);
-                        lv_label_set_text(tw->primary, vbuf);
+                        if (lv_arc_get_value(tw->root) != v->valueint) {
+                            lv_arc_set_value(tw->root, v->valueint);
+                        }
+                        set_label_text_if_changed(tw->primary, vbuf);
                     }
                     if (cJSON_HasObjectItem(entry, "color")) {
                         lv_obj_set_style_arc_color(
@@ -2118,10 +2207,7 @@ static void update_rtc_clocks(void)
     for (size_t i = 0; i < MAX_TRACKED_WIDGETS; i++) {
         if (s_widgets[i].in_use && strcmp(s_widgets[i].type, "clock") == 0 && s_widgets[i].primary != NULL) {
             strftime(tbuf, sizeof(tbuf), s_widgets[i].fmt[0] ? s_widgets[i].fmt : "%H:%M", &tm_now);
-            const char *cur = lv_label_get_text(s_widgets[i].primary);
-            if (cur == NULL || strcmp(cur, tbuf) != 0) {
-                lv_label_set_text(s_widgets[i].primary, tbuf);
-            }
+            set_label_text_if_changed(s_widgets[i].primary, tbuf);
         }
     }
 }
@@ -2610,16 +2696,19 @@ esp_err_t ob_ui_init(const ob_mcp_topology_t *topology)
     ESP_ERROR_CHECK(esp_timer_create(&tick_args, &tick_timer));
     ESP_ERROR_CHECK(esp_timer_start_periodic(tick_timer, 5000));
 
-    size_t dma_bytes = 0;
-    uint8_t *dma_buf = display_spi_get_dma_buffer(&dma_bytes);
+    uint8_t *dma_buf1 = NULL;
+    uint8_t *dma_buf2 = NULL;
+    size_t dma_each_bytes = 0;
+    display_spi_get_dma_buffers(&dma_buf1, &dma_buf2, &dma_each_bytes);
 
     /* Main 320x240 display */
     s_main_tag.slot_idx = (s_topology.display_slot >= 0) ? (uint8_t)s_topology.display_slot : 0;
     s_main_disp = lv_display_create(OB_MAIN_WIDTH, OB_MAIN_HEIGHT);
     lv_display_set_color_format(s_main_disp, LV_COLOR_FORMAT_RGB565);
-    lv_display_set_buffers(s_main_disp, dma_buf, NULL, (uint32_t)dma_bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_buffers(s_main_disp, dma_buf1, dma_buf2, (uint32_t)dma_each_bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_user_data(s_main_disp, &s_main_tag);
     lv_display_set_flush_cb(s_main_disp, common_flush_cb);
+    lv_display_set_flush_wait_cb(s_main_disp, common_flush_wait_cb);
 
     s_page_screen = lv_screen_active();
     lv_obj_set_scrollbar_mode(s_page_screen, LV_SCROLLBAR_MODE_OFF);
@@ -2647,9 +2736,10 @@ esp_err_t ob_ui_init(const ob_mcp_topology_t *topology)
 
             lv_display_t *d = lv_display_create(OB_BAR_WIDTH, OB_BAR_HEIGHT);
             lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
-            lv_display_set_buffers(d, dma_buf, NULL, (uint32_t)dma_bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
+            lv_display_set_buffers(d, dma_buf1, dma_buf2, (uint32_t)dma_each_bytes, LV_DISPLAY_RENDER_MODE_PARTIAL);
             lv_display_set_user_data(d, &s_bar_tags[idx]);
             lv_display_set_flush_cb(d, common_flush_cb);
+            lv_display_set_flush_wait_cb(d, common_flush_wait_cb);
             s_bar_disps[idx] = d;
 
             lv_display_set_default(d);

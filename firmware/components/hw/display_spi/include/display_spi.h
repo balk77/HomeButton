@@ -51,7 +51,14 @@ esp_err_t display_spi_init_pins(
 uint8_t *display_spi_get_dma_buffer(size_t *out_bytes);
 
 /**
- * @brief Flush an RGB565 pixel rectangle to main (slot 0, OB_BTN_SIDE_LEFT) or bar display.
+ * @brief Return LVGL internal DMA draw buffer(s). On V2 (CONFIG_SPIRAM), splits the
+ *        30 KB DMA pool into two 15 KB buffers for overlapped async DMA rendering;
+ *        on V1, returns a single 15 KB buffer (out_buf2 = NULL).
+ */
+void display_spi_get_dma_buffers(uint8_t **out_buf1, uint8_t **out_buf2, size_t *out_each_bytes);
+
+/**
+ * @brief Flush an RGB565 pixel rectangle synchronously to main or bar display.
  */
 esp_err_t display_spi_flush(
     uint8_t slot_idx,
@@ -62,6 +69,24 @@ esp_err_t display_spi_flush(
     uint16_t y2,
     const uint16_t *pixels_rgb565
 );
+
+/**
+ * @brief Queue an asynchronous SPI DMA pixel flush (must be completed via display_spi_flush_wait()).
+ */
+esp_err_t display_spi_flush_async(
+    uint8_t slot_idx,
+    ob_btn_side_t side,
+    uint16_t x1,
+    uint16_t y1,
+    uint16_t x2,
+    uint16_t y2,
+    const uint16_t *pixels_rgb565
+);
+
+/**
+ * @brief Wait for any in-flight async SPI DMA flush to finish and deassert its CS pin.
+ */
+esp_err_t display_spi_flush_wait(void);
 
 /**
  * @brief Fill a display solid color (useful for boot bring-up / blanking).
