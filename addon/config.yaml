@@ -1,5 +1,5 @@
 name: "HomeButton Studio"
-version: "0.2.0"
+version: "0.3.0"
 slug: "homebutton_studio"
 description: "Visual UI orchestrator, MQTT Discovery bridge, and LAN WebSocket server for HomeButton hardware"
 url: "https://github.com/balk77/HomeButton"

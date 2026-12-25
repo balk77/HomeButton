@@ -1,6 +1,6 @@
 {
   "name": "HomeButton V1 Firmware (No PSRAM, DC=GPIO37)",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "new_install_prompt_erase": false,
   "builds": [
     {

@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-#define OB_FW_VERSION "0.2.0"
+#define OB_FW_VERSION "0.3.0"
 
 /**
  * @brief Start Core 0 W5500 Ethernet (if detected) or Wi-Fi STA, mDNS (_homebutton._tcp.local

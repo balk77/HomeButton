@@ -247,7 +247,7 @@ def build_discovery_payload(device: dict[str, Any]) -> dict[str, Any]:
         },
         "o": {
             "name": "HomeButton Studio",
-            "sw": "0.2.0",
+            "sw": "0.3.0",
         },
         "avty": [
             {
