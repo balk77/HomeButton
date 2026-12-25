@@ -4,6 +4,9 @@
 #include <stdint.h>
 #include <strings.h>
 
+#if !defined(OB_HAVE_FONT_MONTSERRAT_14) || !defined(OB_HAVE_FONT_MONTSERRAT_16) || \
+    !defined(OB_HAVE_FONT_MONTSERRAT_18) || !defined(OB_HAVE_FONT_MONTSERRAT_24) || \
+    !defined(OB_HAVE_FONT_MONTSERRAT_28)
 /* --- Font size 12 (0x20-0x7E, 0xB0, 0x20AC) --- */
 static const uint8_t glyph_bitmap_12[] = {
     0x0f, 0x50, 0xf5, 0x0e, 0x50, 0xd4, 0x0c, 0x30, 0xb2, 0x0a, 0x10, 0x00, 0x0e, 0x40, 0x7b, 0x8b,
@@ -3370,13 +3373,11 @@ const lv_font_t ob_font_32 = {
     .fallback = NULL,
     .user_data = NULL,
 };
+#endif /* legacy 4-bpp fallback fonts */
 
 
 static const lv_font_t *resolve_montserrat(int size)
 {
-    if (size <= 12) {
-        return &ob_font_12;
-    }
     if (size <= 15) {
 #ifdef OB_HAVE_FONT_MONTSERRAT_14
         return &ob_font_montserrat_14;
@@ -3395,18 +3396,11 @@ static const lv_font_t *resolve_montserrat(int size)
         return &ob_font_14;
 #endif
     }
-    if (size <= 19) {
+    if (size <= 21) {
 #ifdef OB_HAVE_FONT_MONTSERRAT_18
         return &ob_font_montserrat_18;
 #elif LV_FONT_MONTSERRAT_18
         return &lv_font_montserrat_18;
-#else
-        return &ob_font_20;
-#endif
-    }
-    if (size <= 22) {
-#if LV_FONT_MONTSERRAT_20
-        return &lv_font_montserrat_20;
 #else
         return &ob_font_20;
 #endif
@@ -3420,21 +3414,13 @@ static const lv_font_t *resolve_montserrat(int size)
         return &ob_font_24;
 #endif
     }
-    if (size <= 30) {
 #ifdef OB_HAVE_FONT_MONTSERRAT_28
-        return &ob_font_montserrat_28;
+    return &ob_font_montserrat_28;
 #elif LV_FONT_MONTSERRAT_28
-        return &lv_font_montserrat_28;
+    return &lv_font_montserrat_28;
 #else
-        return &ob_font_32;
-#endif
-    }
-    if (size >= 40) {
-#if LV_FONT_MONTSERRAT_48
-        return &lv_font_montserrat_48;
-#endif
-    }
     return &ob_font_32;
+#endif
 }
 
 const lv_font_t *ob_font_resolve(const char *family, int size)

@@ -14,6 +14,8 @@
 #include "mbedtls/sha256.h"
 #include "ob_ui.h"
 
+#define OTA_READ_BUF_BYTES 4096
+
 static const char *TAG = "ob_ota";
 
 typedef struct {
@@ -53,6 +55,7 @@ static void ota_worker_task(void *arg)
     esp_http_client_config_t http_cfg = {
         .url = job->url,
         .timeout_ms = 15000,
+        .buffer_size = OTA_READ_BUF_BYTES,
     };
     esp_http_client_handle_t client = esp_http_client_init(&http_cfg);
     if (client == NULL) {
@@ -95,16 +98,30 @@ static void ota_worker_task(void *arg)
         return;
     }
 
+    uint8_t *buf = malloc(OTA_READ_BUF_BYTES);
+    if (buf == NULL) {
+        ESP_LOGE(TAG, "Failed allocating %u-byte OTA read buffer", (unsigned)OTA_READ_BUF_BYTES);
+        esp_ota_abort(ota_handle);
+        ob_ui_post_ota_status(true, 0, "Out of memory");
+        vTaskDelay(pdMS_TO_TICKS(3000));
+        ob_ui_post_ota_status(false, 0, "");
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+        free(job);
+        s_ota_running = false;
+        vTaskDelete(NULL);
+        return;
+    }
+
     mbedtls_sha256_context sha_ctx;
     mbedtls_sha256_init(&sha_ctx);
     mbedtls_sha256_starts(&sha_ctx, 0);
 
-    uint8_t buf[2048];
     bool write_ok = true;
     int64_t total_read = 0;
     uint8_t last_pct = 0;
     while (1) {
-        int read_len = esp_http_client_read(client, (char *)buf, sizeof(buf));
+        int read_len = esp_http_client_read(client, (char *)buf, OTA_READ_BUF_BYTES);
         if (read_len < 0) {
             ESP_LOGE(TAG, "OTA HTTP read error");
             write_ok = false;
@@ -132,6 +149,8 @@ static void ota_worker_task(void *arg)
             }
         }
     }
+
+    free(buf);
 
     uint8_t digest[32];
     mbedtls_sha256_finish(&sha_ctx, digest);

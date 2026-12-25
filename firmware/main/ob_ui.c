@@ -2231,15 +2231,7 @@ static void show_test_text_on_core1(const char *text)
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x001F5B), 0);
 
     lv_obj_t *lbl = lv_label_create(scr);
-#if LV_FONT_MONTSERRAT_28
-    lv_obj_set_style_text_font(lbl, &lv_font_montserrat_28, 0);
-#elif LV_FONT_MONTSERRAT_20
-    lv_obj_set_style_text_font(lbl, &lv_font_montserrat_20, 0);
-#elif LV_FONT_MONTSERRAT_14
-    lv_obj_set_style_text_font(lbl, &lv_font_montserrat_14, 0);
-#else
-    lv_obj_set_style_text_font(lbl, LV_FONT_DEFAULT, 0);
-#endif
+    lv_obj_set_style_text_font(lbl, ob_font_for_size(28), 0);
     lv_obj_set_style_text_color(lbl, lv_color_white(), 0);
     lv_label_set_text(lbl, display_txt);
     lv_obj_center(lbl);
