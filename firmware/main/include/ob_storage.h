@@ -63,6 +63,18 @@ esp_err_t ob_storage_commit_obic_file(
 );
 
 /**
+ * @brief Validate a complete OBIC frame in memory and stage its pixel payload in
+ *        RAM/PSRAM without touching LittleFS (used on V2 for transient media_cover_*).
+ *        Core 1 promotes the staged entry safely on the next get_icon() after detach.
+ */
+esp_err_t ob_storage_stage_ram_icon(
+    const uint8_t *frame,
+    size_t frame_len,
+    char *out_asset_id,
+    size_t out_asset_id_sz
+);
+
+/**
  * @brief List all cached icon asset_ids present in /fs/icons/ (for device.hello).
  */
 size_t ob_storage_list_cached_icons(char out_ids[][33], size_t max_count);

@@ -591,12 +591,25 @@ static void ws_event_handler(void *arg, esp_event_base_t base, int32_t event_id,
                     ESP_LOGW(TAG, "OBIC WS frame too short: %d", data->payload_len);
                     break;
                 }
-                s_ws_obic_fp = fopen(s_ws_obic_tmp_path, "wb");
-                if (s_ws_obic_fp == NULL) {
-                    ESP_LOGW(TAG, "Failed opening LittleFS temp file for streamed OBIC (%d bytes)", data->payload_len);
-                    break;
+#if CONFIG_SPIRAM
+                if (data->data_ptr != NULL &&
+                    (size_t)data->data_len >= OB_OBIC_HDR_LEN &&
+                    memcmp(data->data_ptr, OB_OBIC_MAGIC, 4) == 0 &&
+                    strncmp((const char *)data->data_ptr + 4, "media_cover", 11) == 0) {
+                    s_ws_rx_buf = heap_caps_malloc((size_t)data->payload_len, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+                    if (s_ws_rx_buf != NULL) {
+                        s_ws_obic_expected = (size_t)data->payload_len;
+                    }
                 }
-                s_ws_obic_expected = (size_t)data->payload_len;
+#endif
+                if (s_ws_rx_buf == NULL) {
+                    s_ws_obic_fp = fopen(s_ws_obic_tmp_path, "wb");
+                    if (s_ws_obic_fp == NULL) {
+                        ESP_LOGW(TAG, "Failed opening LittleFS temp file for streamed OBIC (%d bytes)", data->payload_len);
+                        break;
+                    }
+                    s_ws_obic_expected = (size_t)data->payload_len;
+                }
             } else {
 #if CONFIG_SPIRAM
                 s_ws_rx_buf = heap_caps_malloc((size_t)data->payload_len + 1U, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -621,6 +634,27 @@ static void ws_event_handler(void *arg, esp_event_base_t base, int32_t event_id,
             }
         }
         if (s_ws_rx_op == 0x02) {
+            if (s_ws_rx_buf != NULL) {
+                if (data->payload_offset < 0 ||
+                    (size_t)data->payload_offset != s_ws_rx_len ||
+                    (size_t)(data->payload_offset + data->data_len) > s_ws_obic_expected) {
+                    ESP_LOGW(TAG, "Binary WS RAM chunk offset mismatch: offset=%d expected=%zu len=%d total=%zu",
+                             data->payload_offset, s_ws_rx_len, data->data_len, s_ws_obic_expected);
+                    reset_ws_rx_state();
+                    break;
+                }
+                memcpy(s_ws_rx_buf + s_ws_rx_len, data->data_ptr, (size_t)data->data_len);
+                s_ws_rx_len += (size_t)data->data_len;
+                if (s_ws_rx_len == s_ws_obic_expected) {
+                    char asset_id[33] = {0};
+                    if (ob_storage_stage_ram_icon(
+                            s_ws_rx_buf, s_ws_obic_expected, asset_id, sizeof(asset_id)) == ESP_OK) {
+                        ob_ui_post_icon_ready(asset_id);
+                    }
+                    reset_ws_rx_state();
+                }
+                break;
+            }
             if (s_ws_obic_fp == NULL) {
                 ESP_LOGW(TAG, "Dropping binary WS chunk without active stream (offset=%d data_len=%d payload_len=%d)",
                          data->payload_offset, data->data_len, data->payload_len);

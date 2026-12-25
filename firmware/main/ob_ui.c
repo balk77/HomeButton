@@ -2532,30 +2532,40 @@ static void ui_core1_task(void *arg)
                 deferred_icon_render_ms = 0;
                 break;
             case UI_MSG_ICON_READY: {
-                bool refreshed_cover_in_place = false;
-                if (!need_full_render && deferred_icon_render_ms == 0 && msg.data.asset_id[0] != '\0') {
+                bool handled_cover = false;
+                if (msg.data.asset_id[0] != '\0') {
+                    bool matched_media_widget = false;
                     for (size_t i = 0; i < MAX_TRACKED_WIDGETS; i++) {
                         if (s_widgets[i].in_use &&
                             strcmp(s_widgets[i].type, "media_player") == 0 &&
                             strcmp(s_widgets[i].cover_asset_id, msg.data.asset_id) == 0) {
-                            if (s_widgets[i].cover_img != NULL) {
+                            matched_media_widget = true;
+                            if (!need_full_render && deferred_icon_render_ms == 0 &&
+                                s_widgets[i].cover_img != NULL) {
                                 lv_image_set_src(s_widgets[i].cover_img, NULL);
                             }
-                            refreshed_cover_in_place = true;
                         }
                     }
-                    if (refreshed_cover_in_place) {
-                        ob_storage_invalidate_icon_cache(msg.data.asset_id);
-                        for (size_t i = 0; i < MAX_TRACKED_WIDGETS; i++) {
-                            if (s_widgets[i].in_use &&
-                                strcmp(s_widgets[i].type, "media_player") == 0 &&
-                                strcmp(s_widgets[i].cover_asset_id, msg.data.asset_id) == 0) {
-                                update_media_player_cover(&s_widgets[i]);
+                    if (matched_media_widget) {
+                        if (!need_full_render && deferred_icon_render_ms == 0) {
+                            ob_storage_invalidate_icon_cache(msg.data.asset_id);
+                            for (size_t i = 0; i < MAX_TRACKED_WIDGETS; i++) {
+                                if (s_widgets[i].in_use &&
+                                    strcmp(s_widgets[i].type, "media_player") == 0 &&
+                                    strcmp(s_widgets[i].cover_asset_id, msg.data.asset_id) == 0) {
+                                    update_media_player_cover(&s_widgets[i]);
+                                }
                             }
+                            handled_cover = true;
                         }
+                    } else if (strncmp(msg.data.asset_id, "media_cover", 11) == 0) {
+                        /* No active media_player widget uses this cover; evict old cached cover
+                         * safely without forcing an unnecessary full redraw of the current page. */
+                        ob_storage_invalidate_icon_cache(msg.data.asset_id);
+                        handled_cover = true;
                     }
                 }
-                if (!refreshed_cover_in_place) {
+                if (!handled_cover) {
                     if (s_pending_invalid_count >= MAX_PENDING_INVALID_ICONS) {
                         flush_full_render_on_core1();
                         deferred_icon_render_ms = 0;

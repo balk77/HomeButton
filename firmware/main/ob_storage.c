@@ -14,7 +14,8 @@
 
 static const char *TAG = "ob_storage";
 
-#define MAX_LOADED_ICONS 64
+#define MAX_LOADED_ICONS     64
+#define MAX_RAM_STAGED_ICONS 4
 
 typedef struct {
     bool in_use;
@@ -24,6 +25,7 @@ typedef struct {
 } ob_icon_slot_t;
 
 static ob_icon_slot_t s_icon_cache[MAX_LOADED_ICONS];
+static ob_icon_slot_t s_ram_staged[MAX_RAM_STAGED_ICONS];
 static SemaphoreHandle_t s_icon_mutex = NULL;
 
 static void *alloc_asset_mem(size_t sz)
@@ -149,11 +151,11 @@ esp_err_t ob_storage_save_config_json(const char *json, size_t len)
         remove(tmp_path);
         return ESP_FAIL;
     }
-    remove(OB_FS_CONFIG_PATH);
     if (rename(tmp_path, OB_FS_CONFIG_PATH) != 0) {
         int ren_errno = errno;
         ESP_LOGE(TAG, "ob_storage_save_config_json: rename(%s -> %s) failed: errno=%d (%s)",
                  tmp_path, OB_FS_CONFIG_PATH, ren_errno, strerror(ren_errno));
+        remove(tmp_path);
         return ESP_FAIL;
     }
     return ESP_OK;
@@ -254,6 +256,20 @@ static ob_icon_slot_t *load_icon_into_slot_locked(const char *asset_id)
     for (size_t i = 0; i < MAX_LOADED_ICONS; i++) {
         if (s_icon_cache[i].in_use && strcmp(s_icon_cache[i].asset_id, asset_id) == 0) {
             return &s_icon_cache[i];
+        }
+    }
+
+    /* Promote any PSRAM-staged transient asset (e.g. V2 media_cover_active) without flash I/O. */
+    for (size_t i = 0; i < MAX_RAM_STAGED_ICONS; i++) {
+        if (s_ram_staged[i].in_use && strcmp(s_ram_staged[i].asset_id, asset_id) == 0) {
+            for (size_t k = 0; k < MAX_LOADED_ICONS; k++) {
+                if (!s_icon_cache[k].in_use) {
+                    s_icon_cache[k] = s_ram_staged[i];
+                    memset(&s_ram_staged[i], 0, sizeof(s_ram_staged[i]));
+                    return &s_icon_cache[k];
+                }
+            }
+            return NULL;
         }
     }
 
@@ -376,8 +392,10 @@ esp_err_t ob_storage_save_obic_frame(
         xSemaphoreGive(s_icon_mutex);
         return ESP_FAIL;
     }
-    remove(path);
     int ren = rename(tmp_path, path);
+    if (ren != 0) {
+        remove(tmp_path);
+    }
     xSemaphoreGive(s_icon_mutex);
     if (ren != 0) {
         return ESP_FAIL;
@@ -424,11 +442,12 @@ esp_err_t ob_storage_commit_obic_file(
         remove(tmp_path);
         return ESP_ERR_TIMEOUT;
     }
-    remove(path);
     int ren = rename(tmp_path, path);
-    xSemaphoreGive(s_icon_mutex);
     if (ren != 0) {
         remove(tmp_path);
+    }
+    xSemaphoreGive(s_icon_mutex);
+    if (ren != 0) {
         return ESP_FAIL;
     }
 
@@ -437,6 +456,83 @@ esp_err_t ob_storage_commit_obic_file(
     }
 
     ESP_LOGI(TAG, "Cached streamed OBIC asset %s (%ux%u, fmt=0x%02X, cf=0x%02X, %zu B)",
+             asset_id, w, h, fmt, (unsigned)lv_cf, px_bytes);
+    return ESP_OK;
+}
+
+esp_err_t ob_storage_stage_ram_icon(
+    const uint8_t *frame,
+    size_t frame_len,
+    char *out_asset_id,
+    size_t out_asset_id_sz)
+{
+    if (frame == NULL || frame_len <= OB_OBIC_HDR_LEN) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    char asset_id[33];
+    uint16_t w = 0, h = 0;
+    uint8_t fmt = 0;
+    lv_color_format_t lv_cf = LV_COLOR_FORMAT_A8;
+    uint32_t stride = 0;
+    size_t px_bytes = 0;
+    size_t payload_len = frame_len - OB_OBIC_HDR_LEN;
+    esp_err_t err = ob_storage_parse_obic_header(frame, payload_len, asset_id, &w, &h, &fmt, &lv_cf, &stride, &px_bytes);
+    if (err != ESP_OK || frame_len != (OB_OBIC_HDR_LEN + px_bytes)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    uint8_t *px_buf = alloc_asset_mem(px_bytes);
+    if (px_buf == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    memcpy(px_buf, frame + OB_OBIC_HDR_LEN, px_bytes);
+
+    if (xSemaphoreTake(s_icon_mutex, pdMS_TO_TICKS(500)) != pdTRUE) {
+        free(px_buf);
+        return ESP_ERR_TIMEOUT;
+    }
+
+    ob_icon_slot_t *slot = NULL;
+    for (size_t i = 0; i < MAX_RAM_STAGED_ICONS; i++) {
+        if (s_ram_staged[i].in_use && strcmp(s_ram_staged[i].asset_id, asset_id) == 0) {
+            slot = &s_ram_staged[i];
+            break;
+        }
+    }
+    if (slot == NULL) {
+        for (size_t i = 0; i < MAX_RAM_STAGED_ICONS; i++) {
+            if (!s_ram_staged[i].in_use) {
+                slot = &s_ram_staged[i];
+                break;
+            }
+        }
+    }
+    if (slot == NULL) {
+        slot = &s_ram_staged[0];
+    }
+
+    if (slot->in_use && slot->pixels != NULL) {
+        free(slot->pixels);
+    }
+    memset(slot, 0, sizeof(*slot));
+    slot->in_use = true;
+    snprintf(slot->asset_id, sizeof(slot->asset_id), "%s", asset_id);
+    slot->pixels = px_buf;
+    slot->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+    slot->dsc.header.cf = lv_cf;
+    slot->dsc.header.w = w;
+    slot->dsc.header.h = h;
+    slot->dsc.header.stride = stride;
+    slot->dsc.data_size = (uint32_t)px_bytes;
+    slot->dsc.data = px_buf;
+    xSemaphoreGive(s_icon_mutex);
+
+    if (out_asset_id != NULL && out_asset_id_sz > 0) {
+        snprintf(out_asset_id, out_asset_id_sz, "%s", asset_id);
+    }
+
+    ESP_LOGI(TAG, "Staged OBIC asset %s in PSRAM (%ux%u, fmt=0x%02X, cf=0x%02X, %zu B)",
              asset_id, w, h, fmt, (unsigned)lv_cf, px_bytes);
     return ESP_OK;
 }
